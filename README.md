@@ -4,11 +4,13 @@ Een pubquiz voor een weekendje weg met vrienden. Je kiest een paar thema's (de "
 
 ## Starten
 
-Open `index.html` in je browser. Je hoeft niets te installeren.
+De quiz draait als artifact op claude.ai: https://claude.ai/artifact/BRcLF1BHHtrKMwxNKTwPfT
+
+Je hebt geen API-key nodig: de vragen worden gemaakt met je eigen Claude-account en gaan van je abonnementslimieten af. Elk eiland is één vraag aan Claude, op het standaardmodel.
 
 1. Vul de teams, de eilanden en de moeilijkheid in. Je kunt ook eigen thema's toevoegen, bijvoorbeeld "Harry Potter".
-2. Vul je Anthropic API-key in. Die maak je aan op https://console.anthropic.com.
-3. Klik op **Maak de quiz**. De eilanden worden tegelijk gemaakt, wat ongeveer een minuut duurt.
+2. Klik op **Maak de quiz**. De eerste keer vraagt claude.ai of de pagina Claude mag gebruiken; kies **Toestaan**.
+3. De eilanden worden twee tegelijk gemaakt. Laat de pagina open tot ze klaar zijn.
 
 ## Spelen
 
@@ -19,14 +21,15 @@ Open `index.html` in je browser. Je hoeft niets te installeren.
 - Met de pijltjestoetsen of de spatiebalk ga je naar de volgende vraag.
 - Speel je zelf ook mee? Spiek dan niet: het antwoord staat onder elke vraag, maar is vervaagd tot je er met de muis overheen gaat.
 
-## Tips voor het weekend
+## Goed om te weten
 
-- **Maak de quiz thuis van tevoren.** Je hebt alleen internet nodig om vragen te genereren; spelen werkt offline.
-- De voortgang wordt automatisch in de browser bewaard. Met **💾 Opslaan** download je de quiz als `.json`-bestand, en met **📂 Quiz openen** laad je dat bestand op een ander apparaat.
-- Een eiland mislukt? Klik erop om het opnieuw te proberen.
+- **Maak de quiz thuis van tevoren.** Hij wordt automatisch bewaard in je eigen account, dus je kunt hem op een ander apparaat verder spelen als je daar met hetzelfde Claude-account bent ingelogd.
+- De quiz is privé: ook als je de link deelt, kunnen anderen jouw vragen en antwoorden niet zien.
+- Je hebt internet nodig om de pagina op claude.ai te openen.
+- Lukt een eiland niet, dan klik je erop om het opnieuw te proberen.
 
 ## Technisch
 
-- Alles zit in één bestand (`index.html`). De Anthropic SDK wordt alleen geladen op het moment dat je vragen genereert.
-- Model: `claude-opus-5-6`, met structured outputs zodat elk eiland precies goed opgebouwde vragen krijgt. Server-side fallbacks staan aan: weigert het model een thema, dan probeert de API het automatisch met een ander model.
-- De API-key staat alleen in de `localStorage` van jouw browser en wordt alleen naar Anthropic gestuurd. Gebruik deze pagina dus alleen op je eigen apparaat en zet hem niet online met je key erin.
+- Alles zit in één bestand (`index.html`). De pagina gebruikt de mogelijkheden van claude.ai-artifacts: `sample` om Claude vragen te laten maken, en `db` en `user` om de quiz privé per account te bewaren.
+- Buiten claude.ai, bijvoorbeeld als je het bestand lokaal opent, kan de pagina geen vragen maken.
+- De eerste versie werkte met een eigen API-key. Die staat nog in de git-geschiedenis (commit `55f346f`).

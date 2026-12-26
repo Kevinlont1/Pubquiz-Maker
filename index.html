@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pubquiz Eilanden</title>
+<meta name="claude:search" content="Een pubquiz-maker voor een vriendengroep: kies thema-eilanden en Claude schrijft per eiland tien Nederlandstalige vragen. De quizmaster toont vragen en antwoorden op één scherm, houdt punten per team bij met een joker, en sluit af met een podium. Ziet eruit als een zeekaart met eilanden langs een vaarroute.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -211,14 +212,11 @@
 
 <script>
 "use strict";
-
+{
 /* ---------- Config ---------- */
-const MODEL = "claude-opus-5-6";
-const SDK_URL = "https://esm.sh/@anthropic-ai/sdk@1.25.0";
-const STATE_KEY = "pubquiz.state.v1";
-const APIKEY_KEY = "pubquiz.apikey";
 const QUESTIONS_PER_ISLAND = 10;
-const MAX_PARALLEL = 4;
+const MAX_PARALLEL = 2;          // claude.ai runs a couple of calls at once; more would only queue.
+const LOCAL_KEY = "pubquiz.state.v1";
 
 const PRESETS = [
   { theme: "Muziek", emoji: "🎵" },
@@ -245,28 +243,66 @@ const DIFFICULTY = {
 };
 
 /* ---------- State ---------- */
-function freshSetup(prev) {
+function freshSetup() {
   return {
-    title: prev?.title ?? "Pubquiz",
-    teams: prev?.teams ?? ["Team 1", "Team 2"],
-    selected: prev?.selected ?? ["Muziek", "Film & TV", "Sport", "Aardrijkskunde", "Eten & Drinken"],
-    custom: prev?.custom ?? [],
-    difficulty: prev?.difficulty ?? "gemiddeld",
-    context: prev?.context ?? "",
+    title: "Pubquiz",
+    teams: ["Team 1", "Team 2"],
+    selected: ["Muziek", "Film & TV", "Sport", "Aardrijkskunde", "Eten & Drinken"],
+    custom: [],
+    difficulty: "gemiddeld",
+    context: "",
   };
 }
-function loadState() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STATE_KEY));
-    if (!s || !s.setup) return null;
-    // Generation that was cut off by a reload cannot resume.
-    s.quiz?.islands.forEach(i => { if (i.status === "loading") { i.status = "error"; i.error = "Onderbroken, probeer opnieuw."; } });
-    return s;
-  } catch { return null; }
+function freshState() { return { screen: "setup", setup: freshSetup(), quiz: null, nav: {} }; }
+function normalize(s) {
+  if (!s || !s.setup) return null;
+  // Generation that was cut off by a reload cannot resume.
+  s.quiz?.islands.forEach(i => { if (i.status === "loading") { i.status = "error"; i.error = "Onderbroken, klik om opnieuw te proberen."; } });
+  return s;
 }
-let S = loadState() || { screen: "setup", setup: freshSetup(), quiz: null, nav: {} };
+function readLocal() {
+  try { return normalize(JSON.parse(localStorage.getItem(LOCAL_KEY))); } catch { return null; }
+}
+
+let S = freshState();
+let booted = false;
 let setupError = "";
-function save() { localStorage.setItem(STATE_KEY, JSON.stringify(S)); }
+let confirmNew = false;
+
+/* Saved state lives in the viewer's private part of the artifact database,
+   so it follows them to another device and friends with the link can't read the answers. */
+let docRef = null;
+let canSave = false;
+let writing = false, dirty = false, saveTimer = null;
+
+function save() {
+  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(S)); } catch {}
+  if (!canSave) return;
+  dirty = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 600);
+}
+async function flush() {
+  if (writing || !dirty || !docRef) return;
+  writing = true; dirty = false;
+  try { await docRef.set({ state: JSON.stringify(S), savedAt: Date.now() }); }
+  catch (e) { console.warn("Opslaan mislukt", e); }
+  writing = false;
+  if (dirty) flush();
+}
+
+async function connectStore() {
+  // Resolves to the saved state, or null when nothing is stored or the db is unavailable.
+  const c = window.claude;
+  if (!c?.use) return { state: null, ok: false };
+  const [db, user] = await Promise.all([c.use("db"), c.use("user")]);
+  if (!db || !user) return { state: null, ok: false };
+  const id = await user.id();
+  docRef = db.doc(`data/users/${id}/quiz`);
+  const snap = await docRef.get();
+  const raw = snap.exists ? snap.data().state : null;
+  return { state: raw ? normalize(JSON.parse(raw)) : null, ok: true };
+}
 
 /* ---------- Helpers ---------- */
 const $app = document.getElementById("app");
@@ -286,39 +322,11 @@ function currentIsland() { return S.quiz.islands.find(i => i.id === S.nav.island
 function go(screen, nav = {}) { S.screen = screen; S.nav = nav; save(); render(); window.scrollTo(0, 0); }
 
 /* ---------- Claude ---------- */
-let sdkPromise = null;
-function loadSdk() {
-  // Loaded only when generating, so the quiz itself also works offline.
-  if (!sdkPromise) sdkPromise = import(SDK_URL).then(m => m.default).catch(e => { sdkPromise = null; throw e; });
-  return sdkPromise;
-}
-
-const QUESTION_SCHEMA = {
-  type: "object",
-  properties: {
-    questions: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          type: { type: "string", enum: ["open", "meerkeuze"] },
-          question: { type: "string" },
-          options: { type: "array", items: { type: "string" } },
-          answer: { type: "string" },
-          fun_fact: { type: "string" },
-        },
-        required: ["type", "question", "options", "answer", "fun_fact"],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ["questions"],
-  additionalProperties: false,
-};
-
 function buildPrompt(island, quiz) {
   const others = quiz.islands.filter(i => i.id !== island.id).map(i => i.theme);
   return [
+    "Je bent een ervaren quizmaster die pubquizvragen schrijft voor een vriendengroep. Schrijf alles in het Nederlands.",
+    "",
     `Schrijf precies ${QUESTIONS_PER_ISLAND} pubquizvragen voor het eiland "${island.theme}".`,
     `Moeilijkheid: ${DIFFICULTY[quiz.difficulty]}.`,
     quiz.context ? `Over de groep en de setting (gebruik dit waar het past, bijvoorbeeld voor een paar vragen): ${quiz.context}` : "",
@@ -332,75 +340,86 @@ function buildPrompt(island, quiz) {
     "- Varieer binnen het thema in subonderwerpen. Begin met een makkelijke vraag en eindig met de lastigste.",
     "- Maak het leuk en verrassend: kroegquiz, geen schoolexamen. De vraag verraadt het antwoord niet.",
     "- fun_fact is één korte, leuke zin die de quizmaster na het antwoord kan vertellen.",
-  ].filter(Boolean).join("\n");
+    "",
+    "Antwoord met alleen een JSON-object in deze vorm, zonder andere tekst:",
+    '{"questions":[{"type":"open","question":"...","options":[],"answer":"...","fun_fact":"..."},{"type":"meerkeuze","question":"...","options":["...","...","...","..."],"answer":"...","fun_fact":"..."}]}',
+  ].filter(s => s !== null).join("\n");
 }
 
-function friendlyError(Anthropic, e) {
-  if (Anthropic && e instanceof Anthropic.AuthenticationError) return "De API-key klopt niet. Controleer hem bij Instellingen.";
-  if (Anthropic && e instanceof Anthropic.PermissionDeniedError) return "Deze API-key heeft geen toegang tot dit model.";
-  if (Anthropic && e instanceof Anthropic.RateLimitError) return "Te veel verzoeken tegelijk. Wacht even en probeer opnieuw.";
-  if (Anthropic && e instanceof Anthropic.APIConnectionError) return "Geen verbinding met Claude. Heb je internet?";
-  if (Anthropic && e instanceof Anthropic.APIError) return `Fout van de API (${e.status ?? "?"}): ${e.message}`;
-  return e?.message || String(e);
+const STOP_CODES = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "rate_limited", "session_expired"];
+function errorText(e) {
+  switch (e?.code) {
+    case "not_granted": return "Je hebt de pagina geen toestemming gegeven om Claude te gebruiken. Herlaad de pagina en kies Toestaan.";
+    case "rate_limited": return e.reason === "usage_limit"
+      ? "Je Claude-gebruikslimiet is bereikt. Probeer het later opnieuw."
+      : "Even te veel tegelijk. Wacht een minuutje en klik dan op het eiland.";
+    case "session_expired": return "Je bent uitgelogd bij Claude. Log opnieuw in en probeer het nog eens.";
+    case "refused": return "Claude wilde vragen over dit thema niet maken. Kies een ander thema.";
+    case "invalid_json": return "Het antwoord was niet goed leesbaar. Klik om opnieuw te proberen.";
+    case "sampling_disabled": case "capability_disabled": case "not_declared": case "capability_removed":
+      return "Claude is hier niet beschikbaar. Open de quiz op claude.ai terwijl je bent ingelogd.";
+    default: return e?.message || "Er ging iets mis. Klik om opnieuw te proberen.";
+  }
 }
 
 function cleanQuestions(raw) {
   if (!Array.isArray(raw?.questions) || raw.questions.length < QUESTIONS_PER_ISLAND) {
-    throw new Error("Claude gaf te weinig vragen terug. Probeer opnieuw.");
+    throw { message: "Claude gaf te weinig vragen terug. Klik om opnieuw te proberen." };
   }
   return raw.questions.slice(0, QUESTIONS_PER_ISLAND).map(q => {
-    const options = (q.options || []).map(o => String(o).trim()).filter(Boolean);
-    const answer = String(q.answer).trim();
+    const options = (Array.isArray(q.options) ? q.options : []).map(o => String(o).trim()).filter(Boolean);
+    const answer = String(q.answer ?? "").trim();
     const isMc = q.type === "meerkeuze" && options.length >= 2 && options.includes(answer);
     return {
       type: isMc ? "meerkeuze" : "open",
-      question: String(q.question).trim(),
+      question: String(q.question ?? "").trim(),
       options: isMc ? shuffle(options) : [],
       answer,
-      funFact: String(q.fun_fact || "").trim(),
+      funFact: String(q.fun_fact ?? "").trim(),
     };
   });
 }
 
-async function generateIsland(island) {
-  let Anthropic = null;
+async function generateIsland(sample, island) {
   try {
-    Anthropic = await loadSdk();
-    const client = new Anthropic({ apiKey: localStorage.getItem(APIKEY_KEY), dangerouslyAllowBrowser: true });
-    const params = {
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "medium", format: { type: "json_schema", schema: QUESTION_SCHEMA } },
-      system: "Je bent een ervaren quizmaster die pubquizvragen schrijft voor een vriendengroep. Je schrijft altijd in het Nederlands.",
-      messages: [{ role: "user", content: buildPrompt(island, S.quiz) }],
-    };
-    let res;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      res = await client.beta.messages.create(params);
-      if (res.stop_reason !== "schema_enforcement_failed") break;
-    }
-    if (res.stop_reason === "refusal") throw new Error("Claude wilde vragen over dit thema niet maken. Kies een ander thema.");
-    if (res.stop_reason !== "end_turn") throw new Error(`Onverwacht einde van het antwoord (${res.stop_reason}). Probeer opnieuw.`);
-    const text = res.content.filter(b => b.type === "text").map(b => b.text).join("");
-    island.questions = cleanQuestions(JSON.parse(text));
+    // One call per island on the default tier: good questions, and it spares the viewer's usage.
+    const data = await sample.json(buildPrompt(island, S.quiz), { modelTier: "default", cache: false });
+    island.questions = cleanQuestions(data);
     island.status = "ready";
     island.error = "";
+    return null;
   } catch (e) {
     island.status = "error";
-    island.error = friendlyError(Anthropic, e);
+    island.error = errorText(e);
+    return e?.code;
+  } finally {
+    save();
+    if (S.screen === "map") render();
   }
-  save();
-  if (S.screen === "map") render();
 }
 
 async function generateMany(islands) {
   islands.forEach(i => { i.status = "loading"; i.error = ""; });
   save(); render();
+  const sample = await window.claude?.use?.("sample");
+  if (!sample) {
+    islands.forEach(i => { i.status = "error"; i.error = "Claude is hier niet beschikbaar. Open de quiz op claude.ai terwijl je bent ingelogd."; });
+    save(); render(); return;
+  }
   const queue = [...islands];
-  const worker = async () => { while (queue.length) await generateIsland(queue.shift()); };
+  let stopped = null;
+  const worker = async () => {
+    while (queue.length && !stopped) {
+      const code = await generateIsland(sample, queue.shift());
+      if (STOP_CODES.includes(code)) stopped = code;
+    }
+  };
   await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, worker));
+  if (stopped) {
+    // Don't keep calling after a permission or limit problem: mark the rest so the viewer can retry later.
+    queue.forEach(i => { i.status = "error"; i.error = errorText({ code: stopped }); });
+    save(); render();
+  }
 }
 
 /* ---------- Actions ---------- */
@@ -408,11 +427,8 @@ function startQuiz() {
   const st = S.setup;
   const teams = st.teams.map(t => t.trim()).filter(Boolean);
   const themes = [...st.selected, ...st.custom];
-  const key = (document.getElementById("apikey")?.value || "").trim();
-  if (key) localStorage.setItem(APIKEY_KEY, key);
   if (!teams.length) return showSetupError("Voeg minstens één team toe.");
   if (!themes.length) return showSetupError("Kies minstens één eiland.");
-  if (!localStorage.getItem(APIKEY_KEY)) return showSetupError("Vul je Anthropic API-key in om vragen te laten maken.");
   setupError = "";
   let customIdx = 0;
   S.quiz = {
@@ -435,33 +451,14 @@ function startQuiz() {
 }
 function showSetupError(msg) { setupError = msg; render(); }
 
-function exportQuiz() {
-  const blob = new Blob([JSON.stringify(S.quiz, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = (S.quiz.title || "pubquiz").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") + ".json";
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-function importQuiz(file) {
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const q = JSON.parse(reader.result);
-      if (!Array.isArray(q.islands) || !Array.isArray(q.teams)) throw new Error();
-      q.islands.forEach(i => { if (i.status === "loading") { i.status = "error"; i.error = "Niet afgemaakt, probeer opnieuw."; } });
-      S.quiz = q;
-      go("map");
-    } catch { showSetupError("Dit bestand is geen geldige quiz."); }
-  };
-  reader.readAsText(file);
+/* ---------- Views ---------- */
+function viewLoading() {
+  return `<div class="wrap"><div class="stage"><div class="emoji"><span class="spin">🧭</span></div><p class="sub">Quiz laden...</p></div></div>`;
 }
 
-/* ---------- Views ---------- */
 function viewSetup() {
   const st = S.setup;
   const total = st.selected.length + st.custom.length;
-  const hasKey = !!localStorage.getItem(APIKEY_KEY);
   return `
   <div class="wrap">
     <h1>🏝️ Pubquiz Eilanden</h1>
@@ -470,24 +467,24 @@ function viewSetup() {
     <div class="grid two">
       <div class="card">
         <h3>👥 Quiz &amp; teams</h3>
-        <label class="field"><span>Naam van de quiz</span><input type="text" data-bind="title" value="${esc(st.title)}"></label>
+        <label class="field"><span>Naam van de quiz</span><input type="text" id="f-title" data-bind="title" value="${esc(st.title)}"></label>
         <span style="font-weight:500">Teams</span>
         <div style="margin-top:6px">
           ${st.teams.map((t, i) => `
             <div class="team-row">
-              <input type="text" data-team="${i}" value="${esc(t)}" placeholder="Teamnaam">
-              <button class="icon-btn" data-action="remove-team" data-i="${i}" title="Verwijder">✕</button>
+              <input type="text" id="f-team-${i}" data-team="${i}" value="${esc(t)}" placeholder="Teamnaam" aria-label="Teamnaam ${i + 1}">
+              <button class="icon-btn" data-action="remove-team" data-i="${i}" title="Verwijder" aria-label="Verwijder team">✕</button>
             </div>`).join("")}
         </div>
         <button class="btn small" data-action="add-team">+ Team toevoegen</button>
         <hr style="border:0;border-top:1px dashed #e3dccb;margin:18px 0">
         <label class="field"><span>Moeilijkheid</span>
-          <select data-bind="difficulty">
+          <select id="f-difficulty" data-bind="difficulty">
             ${Object.keys(DIFFICULTY).map(d => `<option value="${d}" ${st.difficulty === d ? "selected" : ""}>${d[0].toUpperCase() + d.slice(1)}</option>`).join("")}
           </select>
         </label>
         <label class="field"><span>Iets over jullie of de plek <span class="hint">(optioneel)</span></span>
-          <textarea data-bind="context" placeholder="Bijv.: vriendengroep van rond de 30, weekendje Ardennen, we houden van voetbal en slechte films.">${esc(st.context)}</textarea>
+          <textarea id="f-context" data-bind="context" placeholder="Bijv.: vriendengroep van rond de 30, weekendje Ardennen, we houden van voetbal en slechte films.">${esc(st.context)}</textarea>
         </label>
       </div>
       <div class="card">
@@ -500,23 +497,15 @@ function viewSetup() {
           ${st.custom.map((c, i) => `<button class="chip on" data-action="remove-custom" data-i="${i}">🏝️ ${esc(c)}<span class="x">✕</span></button>`).join("") || `<span class="hint">Nog geen. Bijvoorbeeld "Harry Potter", "Formule 1" of "Belgisch bier".</span>`}
         </div>
         <div class="row">
-          <input type="text" id="custom-theme" placeholder="Eigen thema..." style="flex:1">
+          <input type="text" id="custom-theme" placeholder="Eigen thema..." aria-label="Eigen thema" style="flex:1">
           <button class="btn" data-action="add-custom">Toevoegen</button>
         </div>
-        <hr style="border:0;border-top:1px dashed #e3dccb;margin:18px 0">
-        <label class="field"><span>Anthropic API-key ${hasKey ? `<span class="hint">✓ opgeslagen op dit apparaat</span>` : ""}</span>
-          <input type="password" id="apikey" placeholder="${hasKey ? "•••••••• (laat leeg om de opgeslagen key te houden)" : "sk-ant-..."}" autocomplete="off">
-          <span class="hint">Maak er een aan op console.anthropic.com. De key blijft alleen in deze browser en gaat alleen naar Anthropic.</span>
-        </label>
-        ${hasKey ? `<button class="btn small" data-action="forget-key">Key vergeten</button>` : ""}
+        <p class="hint" style="margin:18px 0 0">De vragen worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig. Elk eiland is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>
       </div>
     </div>
     ${setupError ? `<div class="error-box">${esc(setupError)}</div>` : ""}
     <div class="row" style="margin-top:22px">
       <button class="btn primary big" data-action="start">✨ Maak de quiz</button>
-      <div class="spacer"></div>
-      <button class="btn ghost" data-action="import">📂 Quiz openen</button>
-      <input type="file" accept=".json,application/json" id="import-file" class="hidden-input">
     </div>
   </div>`;
 }
@@ -541,10 +530,9 @@ function viewMap() {
     <div class="topbar">
       <h1>🏝️ ${esc(q.title)}</h1>
       <div class="spacer"></div>
-      <button class="btn ghost small" data-action="export" title="Sla de quiz op als bestand">💾 Opslaan</button>
-      <button class="btn ghost small" data-action="to-setup">⚙️ Nieuwe quiz</button>
+      <button class="btn ghost small" data-action="to-setup">${confirmNew ? "Zeker? Klik nog een keer" : "⚙️ Nieuwe quiz"}</button>
     </div>
-    ${loading ? `<div class="banner"><span class="spin">🧭</span> Claude bedenkt vragen voor ${loading} eiland${loading > 1 ? "en" : ""}... Dit duurt ongeveer een minuut.</div>` : ""}
+    ${loading ? `<div class="banner"><span class="spin">🧭</span> Claude bedenkt vragen voor ${loading} eiland${loading > 1 ? "en" : ""}... Reken op ongeveer een minuut per twee eilanden. Laat deze pagina open.</div>` : ""}
     <div class="map-layout">
       <div class="sea">
         <svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -573,7 +561,8 @@ function viewMap() {
           <div class="score-row"><span>${["🥇", "🥈", "🥉"][i] ?? "&nbsp;&nbsp;"} ${esc(t.name)}${t.joker ? ` <span class="joker-tag">🃏 gebruikt</span>` : ""}</span><span class="pts">${fmt(teamTotal(t))}</span></div>`).join("")}
         <p class="hint" style="margin:14px 0 0">Elk team mag één keer een 🃏 joker inzetten: dat eiland telt dubbel.</p>
         ${allDone ? `<button class="btn primary" style="margin-top:16px;width:100%" data-action="final">🎉 Naar de uitslag</button>` : ""}
-        ${q.islands.some(i => i.status === "error") ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte eilanden opnieuw</button>` : ""}
+        ${q.islands.some(i => i.status === "error") && !loading ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte eilanden opnieuw</button>` : ""}
+        ${q.islands.find(i => i.status === "error") ? `<p class="hint" style="margin:10px 0 0">${esc(q.islands.find(i => i.status === "error").error)}</p>` : ""}
       </div>
     </div>
   </div>`;
@@ -601,7 +590,7 @@ function viewIsland() {
       <div class="navbar">
         <button class="btn primary big" data-action="q-start">Aan land gaan ⛵</button>
       </div>
-      ${isl.status === "done" ? `<p class="hint" style="color:#bfe3f2;margin-top:18px">Dit eiland is al gespeeld. Opnieuw spelen overschrijft de punten niet, tenzij je ze opnieuw invult.</p>` : ""}
+      ${isl.status === "done" ? `<p class="hint" style="color:#bfe3f2;margin-top:18px">Dit eiland is al gespeeld. De punten blijven staan, tenzij je ze opnieuw invult.</p>` : ""}
     </div></div>`;
   }
 
@@ -660,9 +649,9 @@ function viewIsland() {
           return `
           <div class="team">
             <span class="name">${esc(t.name)}</span>
-            <input type="number" min="0" max="${total}" step="0.5" data-score="${i}" value="${t.scores[isl.id] ?? ""}" placeholder="0">
+            <input type="number" id="score-${i}" min="0" max="${total}" step="0.5" data-score="${i}" value="${t.scores[isl.id] ?? ""}" placeholder="0" aria-label="Punten ${esc(t.name)}">
             <label class="joker" title="${jokerElsewhere ? "Joker al gebruikt" : "Dit eiland telt dubbel"}">
-              <input type="checkbox" data-joker="${i}" ${t.joker === isl.id ? "checked" : ""} ${jokerElsewhere ? "disabled" : ""}> 🃏 joker
+              <input type="checkbox" id="joker-${i}" data-joker="${i}" ${t.joker === isl.id ? "checked" : ""} ${jokerElsewhere ? "disabled" : ""}> 🃏 joker
             </label>
           </div>`;
         }).join("")}
@@ -687,7 +676,7 @@ function viewFinal() {
     <div class="topbar">
       <button class="btn ghost small" data-action="to-map">← Kaart</button>
       <div class="spacer"></div>
-      <button class="btn ghost small" data-action="to-setup">⚙️ Nieuwe quiz</button>
+      <button class="btn ghost small" data-action="to-setup">${confirmNew ? "Zeker? Klik nog een keer" : "⚙️ Nieuwe quiz"}</button>
     </div>
     <div style="text-align:center">
       <div class="kicker" style="text-transform:uppercase;letter-spacing:.15em;color:#bfe3f2;font-weight:600">${esc(q.title)}</div>
@@ -717,6 +706,7 @@ function viewFinal() {
 }
 
 function render() {
+  if (!booted) { $app.innerHTML = viewLoading(); return; }
   if (S.screen !== "setup" && !S.quiz) S.screen = "setup";
   if (S.screen === "island" && !currentIsland()) S.screen = "map";
   $app.innerHTML = { setup: viewSetup, map: viewMap, island: viewIsland, final: viewFinal }[S.screen]();
@@ -727,9 +717,6 @@ document.addEventListener("input", e => {
   const t = e.target;
   if (t.dataset.bind) { S.setup[t.dataset.bind] = t.value; save(); }
   if (t.dataset.team != null) { S.setup.teams[+t.dataset.team] = t.value; save(); }
-});
-document.addEventListener("change", e => {
-  if (e.target.id === "import-file" && e.target.files[0]) importQuiz(e.target.files[0]);
 });
 document.addEventListener("keydown", e => {
   if (e.target.id === "custom-theme" && e.key === "Enter") { e.preventDefault(); act("add-custom"); return; }
@@ -748,7 +735,7 @@ document.addEventListener("click", e => {
 });
 
 function act(action, el) {
-  if (!action) return;
+  if (!action || !booted) return;
   const st = S.setup;
   const isl = S.screen === "island" ? currentIsland() : null;
   const last = isl ? isl.questions.length - 1 : 0;
@@ -762,33 +749,30 @@ function act(action, el) {
       save(); render(); break;
     }
     case "add-custom": {
-      const input = document.getElementById("custom-theme");
-      const v = input.value.trim();
+      const v = document.getElementById("custom-theme").value.trim();
       if (v && !st.custom.includes(v) && !st.selected.includes(v)) { st.custom.push(v); save(); }
       render();
       document.getElementById("custom-theme")?.focus();
       break;
     }
     case "remove-custom": st.custom.splice(+el.dataset.i, 1); save(); render(); break;
-    case "forget-key": localStorage.removeItem(APIKEY_KEY); render(); break;
     case "start": startQuiz(); break;
     case "resume": go("map"); break;
-    case "import": document.getElementById("import-file").click(); break;
-    case "export": exportQuiz(); break;
     case "to-setup":
-      if (S.quiz && !confirm("Een nieuwe quiz maken? Bewaar de huidige eerst met 💾 Opslaan als je hem wilt houden.")) return;
+      if (S.quiz && !confirmNew) {
+        confirmNew = true; render();
+        setTimeout(() => { confirmNew = false; render(); }, 4000);
+        return;
+      }
+      confirmNew = false;
       S.quiz = null; go("setup"); break;
     case "to-map": go("map"); break;
     case "final": go("final"); break;
     case "retry-all": generateMany(S.quiz.islands.filter(i => i.status === "error")); break;
     case "open-island": {
       const target = S.quiz.islands.find(i => i.id === el.dataset.id);
-      if (target.status === "error") {
-        if (!localStorage.getItem(APIKEY_KEY)) { alert("Er is geen API-key opgeslagen. Vul hem in via ⚙️ Nieuwe quiz."); return; }
-        generateMany([target]);
-      } else if (target.status === "ready" || target.status === "done") {
-        go("island", { islandId: target.id, phase: "intro" });
-      }
+      if (target.status === "error") generateMany([target]);
+      else if (target.status === "ready" || target.status === "done") go("island", { islandId: target.id, phase: "intro" });
       break;
     }
     case "q-start": go("island", { ...S.nav, phase: "q", qIdx: 0 }); break;
@@ -802,8 +786,7 @@ function act(action, el) {
     case "save-scores": {
       S.quiz.teams.forEach((t, i) => {
         const raw = document.querySelector(`[data-score="${i}"]`).value.replace(",", ".");
-        const pts = Math.max(0, Math.min(isl.questions.length, parseFloat(raw) || 0));
-        t.scores[isl.id] = pts;
+        t.scores[isl.id] = Math.max(0, Math.min(isl.questions.length, parseFloat(raw) || 0));
         const joker = document.querySelector(`[data-joker="${i}"]`);
         if (joker.checked) t.joker = isl.id;
         else if (t.joker === isl.id) t.joker = null;
@@ -815,7 +798,26 @@ function act(action, el) {
   }
 }
 
-render();
+/* ---------- Boot ---------- */
+async function boot(hotData) {
+  render();
+  // A republish reloads the page: take the state it handed over, else what is saved.
+  const fromHot = normalize(hotData?.S ? JSON.parse(JSON.stringify(hotData.S)) : null);
+  let stored = null, ok = false;
+  try {
+    const timeout = new Promise(r => setTimeout(() => r({ state: null, ok: false, timedOut: true }), 10000));
+    ({ state: stored, ok } = await Promise.race([connectStore(), timeout]));
+  } catch (e) { console.warn("Database niet bereikbaar", e); }
+  S = fromHot || stored || readLocal() || freshState();
+  canSave = ok;     // only write once the saved copy has been read
+  booted = true;
+  render();
+  if (fromHot) save();
+}
+window.claude?.hot?.snapshot?.(() => ({ S }));
+const hot = window.claude?.hot;
+if (hot?.ready) hot.ready(boot); else boot(hot?.data ?? {});
+}
 </script>
 </body>
 </html>
