@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pubquiz Eilanden</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ocean-1: #0b3d5c;
+    --ocean-2: #0e5a7e;
+    --ocean-3: #1784a8;
+    --sand: #f4d58d;
+    --sand-dark: #d9b463;
+    --ink: #10263a;
+    --paper: #fffaf0;
+    --accent: #ff7a59;
+    --accent-dark: #e85d3c;
+    --ok: #3fbf7f;
+    --muted: #6b7f8f;
+    --radius: 18px;
+    --font: "Fredoka", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: var(--font);
+    color: var(--paper);
+    background:
+      radial-gradient(ellipse at 20% 10%, rgba(255,255,255,.10), transparent 50%),
+      radial-gradient(ellipse at 80% 90%, rgba(0,0,0,.25), transparent 55%),
+      linear-gradient(160deg, var(--ocean-2), var(--ocean-1));
+    background-attachment: fixed;
+  }
+  button, input, select, textarea { font-family: inherit; font-size: 1rem; }
+  button { cursor: pointer; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  h1, h2, h3 { margin: 0 0 .4em; font-weight: 600; letter-spacing: .01em; }
+  h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+  .sub { color: #bfe3f2; margin: 0 0 1.5rem; }
+
+  /* Cards and controls */
+  .card {
+    background: var(--paper); color: var(--ink);
+    border-radius: var(--radius); padding: 22px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.25);
+  }
+  .card h3 { font-size: 1.15rem; }
+  .grid { display: grid; gap: 18px; }
+  .grid.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 800px) { .grid.two { grid-template-columns: 1fr; } }
+  label.field { display: block; font-weight: 500; margin-bottom: 12px; }
+  label.field > span { display: block; margin-bottom: 6px; }
+  input[type=text], input[type=password], input[type=number], select, textarea {
+    width: 100%; padding: 10px 12px; border: 2px solid #e3dccb; border-radius: 12px;
+    background: #fff; color: var(--ink);
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ocean-3); }
+  textarea { resize: vertical; min-height: 70px; }
+  .hint { font-size: .85rem; color: var(--muted); font-weight: 400; }
+  .btn {
+    border: 0; border-radius: 999px; padding: 11px 20px; font-weight: 600;
+    background: #e9eef2; color: var(--ink); transition: transform .08s, background .15s;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 4px 0 var(--accent-dark); }
+  .btn.primary:hover { background: #ff8b6e; }
+  .btn.big { font-size: 1.25rem; padding: 14px 30px; }
+  .btn.ghost { background: rgba(255,255,255,.14); color: #fff; }
+  .btn.ghost:hover { background: rgba(255,255,255,.24); }
+  .btn.small { padding: 6px 12px; font-size: .9rem; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+
+  .team-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .team-row input { flex: 1; }
+  .icon-btn { border: 0; background: #f1ebdc; border-radius: 10px; width: 40px; color: var(--ink); }
+  .icon-btn:hover { background: #ffd9cf; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip {
+    border: 2px solid #e3dccb; background: #fff; color: var(--ink);
+    border-radius: 999px; padding: 7px 14px; font-weight: 500;
+  }
+  .chip.on { background: var(--ocean-3); border-color: var(--ocean-3); color: #fff; }
+  .chip .x { margin-left: 6px; opacity: .7; }
+
+  .banner {
+    background: rgba(255,255,255,.12); border: 2px dashed rgba(255,255,255,.35);
+    border-radius: var(--radius); padding: 16px 20px; margin-bottom: 20px;
+  }
+  .error-box { background: #ffe3dc; color: #8a2a12; border-radius: 12px; padding: 10px 14px; margin-top: 12px; }
+
+  /* Top bar */
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .topbar h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 2.1rem); }
+
+  /* Map */
+  .map-layout { display: grid; grid-template-columns: 1fr 280px; gap: 18px; }
+  @media (max-width: 950px) { .map-layout { grid-template-columns: 1fr; } }
+  .sea {
+    position: relative; aspect-ratio: 16 / 10; border-radius: 26px; overflow: hidden;
+    background:
+      repeating-radial-gradient(circle at 30% 40%, rgba(255,255,255,.035) 0 12px, transparent 12px 34px),
+      linear-gradient(180deg, #1993b8, #0f6c92 60%, #0b5677);
+    box-shadow: inset 0 0 60px rgba(0,0,0,.35), 0 12px 30px rgba(0,0,0,.3);
+  }
+  .sea svg.route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .island {
+    position: absolute; transform: translate(-50%, -50%);
+    border: 0; background: none; padding: 0; color: var(--ink);
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    transition: transform .2s;
+  }
+  .island:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.07); }
+  .island:disabled { cursor: default; }
+  .island .blob {
+    width: var(--size); aspect-ratio: 1; display: grid; place-items: center;
+    font-size: calc(var(--size) * .42);
+    border-radius: 58% 42% 55% 45% / 48% 58% 42% 52%;
+    background:
+      radial-gradient(circle at 50% 45%, var(--grass) 0 48%, var(--sand) 49% 63%, rgba(255,255,255,.55) 64% 67%, transparent 68%);
+    filter: drop-shadow(0 8px 10px rgba(0,0,0,.3));
+  }
+  .island .label {
+    background: var(--paper); border-radius: 999px; padding: 3px 12px; font-weight: 600;
+    font-size: clamp(.72rem, 1.3vw, .95rem); white-space: nowrap; box-shadow: 0 3px 8px rgba(0,0,0,.25);
+    max-width: 18vw; overflow: hidden; text-overflow: ellipsis;
+  }
+  .island .status { font-size: clamp(.65rem, 1.1vw, .8rem); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .island.done .blob { filter: drop-shadow(0 8px 10px rgba(0,0,0,.3)) saturate(.6); }
+  .island.done .flag {
+    position: absolute; top: -6px; right: 4px; font-size: calc(var(--size) * .3);
+  }
+  .island.loading .blob { animation: bob 1.6s ease-in-out infinite; opacity: .8; }
+  .island.error .label { background: #ffd2c6; }
+  @keyframes bob { 50% { transform: translateY(-6px) rotate(-3deg); } }
+  .spin { display: inline-block; animation: rot 1s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  .scoreboard h3 { display: flex; align-items: center; gap: 8px; }
+  .score-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #e3dccb; font-size: 1.05rem; }
+  .score-row:last-child { border-bottom: 0; }
+  .score-row .pts { font-weight: 700; }
+  .joker-tag { font-size: .8rem; color: var(--muted); }
+
+  /* Island play screen */
+  .stage {
+    min-height: calc(100vh - 140px); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; padding: 20px;
+  }
+  .stage .emoji { font-size: clamp(4rem, 12vw, 8rem); line-height: 1; margin-bottom: 10px; }
+  .stage .kicker { text-transform: uppercase; letter-spacing: .15em; color: #bfe3f2; font-weight: 600; margin-bottom: 10px; }
+  .question { font-size: clamp(1.6rem, 4.2vw, 3.2rem); font-weight: 600; line-height: 1.2; max-width: 1000px; margin: 0 0 28px; }
+  .question.small { font-size: clamp(1.1rem, 2.4vw, 1.6rem); font-weight: 500; color: #d7eef7; margin-bottom: 18px; }
+  .options { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(900px, 100%); }
+  @media (max-width: 650px) { .options { grid-template-columns: 1fr; } }
+  .option {
+    background: var(--paper); color: var(--ink); border-radius: 16px; padding: 16px 20px;
+    font-size: clamp(1.05rem, 2.2vw, 1.5rem); text-align: left; display: flex; gap: 14px; align-items: center;
+  }
+  .option b { background: var(--ocean-3); color: #fff; border-radius: 10px; min-width: 2.1em; height: 2.1em; display: grid; place-items: center; }
+  .option.correct { background: #d6f5e4; outline: 4px solid var(--ok); }
+  .option.correct b { background: var(--ok); }
+  .option.dim { opacity: .45; }
+  .answer {
+    background: var(--sand); color: var(--ink); border-radius: 22px; padding: 18px 34px;
+    font-size: clamp(1.6rem, 4.5vw, 3rem); font-weight: 700; box-shadow: 0 8px 0 var(--sand-dark);
+    margin-bottom: 22px; max-width: 1000px;
+  }
+  .funfact { max-width: 800px; color: #d7eef7; font-size: clamp(1rem, 2vw, 1.3rem); }
+  .funfact::before { content: "💡 "; }
+  .progress { display: flex; gap: 6px; justify-content: center; margin: 26px 0 0; }
+  .progress i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.25); }
+  .progress i.on { background: var(--sand); }
+  .navbar { display: flex; gap: 12px; justify-content: center; margin-top: 26px; flex-wrap: wrap; }
+  .peek { margin-top: 18px; font-size: .95rem; color: #bfe3f2; }
+  .peek .secret { filter: blur(7px); transition: filter .2s; background: rgba(0,0,0,.2); padding: 2px 8px; border-radius: 6px; }
+  .peek:hover .secret { filter: none; }
+
+  .score-table { width: min(640px, 100%); text-align: left; }
+  .score-table .team { display: grid; grid-template-columns: 1fr 110px auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px dashed #e3dccb; }
+  .score-table .team:last-child { border-bottom: 0; }
+  .score-table .name { font-weight: 600; font-size: 1.1rem; }
+  .joker { display: flex; align-items: center; gap: 6px; font-size: .95rem; white-space: nowrap; }
+
+  /* Final */
+  .podium { display: flex; align-items: flex-end; justify-content: center; gap: 14px; margin: 20px 0 30px; }
+  .podium .step { width: min(200px, 28vw); text-align: center; }
+  .podium .block { border-radius: 16px 16px 0 0; display: grid; place-items: center; font-size: 2.4rem; font-weight: 700; color: var(--ink); }
+  .podium .p1 .block { height: 190px; background: #ffd65a; }
+  .podium .p2 .block { height: 140px; background: #dfe6ec; }
+  .podium .p3 .block { height: 105px; background: #e8b07f; }
+  .podium .who { font-weight: 600; font-size: 1.25rem; margin-bottom: 6px; word-break: break-word; }
+  .podium .pts { color: #bfe3f2; margin-bottom: 8px; }
+  table.results { width: 100%; border-collapse: collapse; }
+  table.results th, table.results td { padding: 8px 10px; text-align: center; border-bottom: 1px solid #eee3cc; }
+  table.results th:first-child, table.results td:first-child { text-align: left; }
+  table.results tfoot td { font-weight: 700; }
+  .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .confetti span { position: absolute; top: -40px; font-size: 1.6rem; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(540deg); } }
+  .hidden-input { display: none; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+"use strict";
+
+/* ---------- Config ---------- */
+const MODEL = "claude-opus-5-6";
+const SDK_URL = "https://esm.sh/@anthropic-ai/sdk@1.25.0";
+const STATE_KEY = "pubquiz.state.v1";
+const APIKEY_KEY = "pubquiz.apikey";
+const QUESTIONS_PER_ISLAND = 10;
+const MAX_PARALLEL = 4;
+
+const PRESETS = [
+  { theme: "Muziek", emoji: "🎵" },
+  { theme: "Film & TV", emoji: "🎬" },
+  { theme: "Sport", emoji: "⚽" },
+  { theme: "Aardrijkskunde", emoji: "🌍" },
+  { theme: "Geschiedenis", emoji: "🏛️" },
+  { theme: "Wetenschap & Natuur", emoji: "🔬" },
+  { theme: "Eten & Drinken", emoji: "🍺" },
+  { theme: "Nederland", emoji: "🇳🇱" },
+  { theme: "Popcultuur & Internet", emoji: "📱" },
+  { theme: "Dieren", emoji: "🐾" },
+  { theme: "Jaren '90 & '00", emoji: "📼" },
+  { theme: "Taal & Spreekwoorden", emoji: "💬" },
+  { theme: "Games", emoji: "🎮" },
+  { theme: "Kunst & Cultuur", emoji: "🎨" },
+];
+const CUSTOM_EMOJI = ["🏝️", "🌴", "🐚", "⛵", "🦜", "🌋", "🐠", "🗺️"];
+const GRASS = ["#5cbf6b", "#7ccf5a", "#49b59b", "#9ac85a", "#5fb88a", "#8fc46b", "#4fae7d", "#b5c95a", "#62c29a", "#7fb85c"];
+const DIFFICULTY = {
+  makkelijk: "makkelijk: iedereen moet mee kunnen doen, ook mensen die zelden quizzen",
+  gemiddeld: "gemiddeld: een normale kroegquiz, met een paar makkelijke en een paar lastige vragen",
+  pittig: "pittig: voor fanatieke quizzers, maar wel eerlijk en op te lossen",
+};
+
+/* ---------- State ---------- */
+function freshSetup(prev) {
+  return {
+    title: prev?.title ?? "Pubquiz",
+    teams: prev?.teams ?? ["Team 1", "Team 2"],
+    selected: prev?.selected ?? ["Muziek", "Film & TV", "Sport", "Aardrijkskunde", "Eten & Drinken"],
+    custom: prev?.custom ?? [],
+    difficulty: prev?.difficulty ?? "gemiddeld",
+    context: prev?.context ?? "",
+  };
+}
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STATE_KEY));
+    if (!s || !s.setup) return null;
+    // Generation that was cut off by a reload cannot resume.
+    s.quiz?.islands.forEach(i => { if (i.status === "loading") { i.status = "error"; i.error = "Onderbroken, probeer opnieuw."; } });
+    return s;
+  } catch { return null; }
+}
+let S = loadState() || { screen: "setup", setup: freshSetup(), quiz: null, nav: {} };
+let setupError = "";
+function save() { localStorage.setItem(STATE_KEY, JSON.stringify(S)); }
+
+/* ---------- Helpers ---------- */
+const $app = document.getElementById("app");
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function teamTotal(team) {
+  return Object.entries(team.scores).reduce((sum, [id, pts]) => sum + pts * (team.joker === id ? 2 : 1), 0);
+}
+function fmt(n) { return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ","); }
+function currentIsland() { return S.quiz.islands.find(i => i.id === S.nav.islandId); }
+function go(screen, nav = {}) { S.screen = screen; S.nav = nav; save(); render(); window.scrollTo(0, 0); }
+
+/* ---------- Claude ---------- */
+let sdkPromise = null;
+function loadSdk() {
+  // Loaded only when generating, so the quiz itself also works offline.
+  if (!sdkPromise) sdkPromise = import(SDK_URL).then(m => m.default).catch(e => { sdkPromise = null; throw e; });
+  return sdkPromise;
+}
+
+const QUESTION_SCHEMA = {
+  type: "object",
+  properties: {
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string", enum: ["open", "meerkeuze"] },
+          question: { type: "string" },
+          options: { type: "array", items: { type: "string" } },
+          answer: { type: "string" },
+          fun_fact: { type: "string" },
+        },
+        required: ["type", "question", "options", "answer", "fun_fact"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["questions"],
+  additionalProperties: false,
+};
+
+function buildPrompt(island, quiz) {
+  const others = quiz.islands.filter(i => i.id !== island.id).map(i => i.theme);
+  return [
+    `Schrijf precies ${QUESTIONS_PER_ISLAND} pubquizvragen voor het eiland "${island.theme}".`,
+    `Moeilijkheid: ${DIFFICULTY[quiz.difficulty]}.`,
+    quiz.context ? `Over de groep en de setting (gebruik dit waar het past, bijvoorbeeld voor een paar vragen): ${quiz.context}` : "",
+    others.length ? `De andere eilanden in deze quiz zijn: ${others.join(", ")}. Zorg dat jouw vragen daar niet mee overlappen.` : "",
+    "",
+    "Eisen:",
+    "- Ongeveer 7 open vragen en 3 meerkeuzevragen, door elkaar.",
+    "- Bij meerkeuze precies 4 opties met één juiste. Het antwoord is letterlijk gelijk aan een van de opties. Bij open vragen is options een lege lijst.",
+    "- Antwoorden zijn kort en eenduidig (een naam, getal, jaartal of een paar woorden), zodat ze makkelijk na te kijken zijn. Zet bij een getal of jaartal tussen haakjes wat ook goed gerekend mag worden, bijvoorbeeld \"1969 (1968–1970 ook goed)\".",
+    "- Gebruik alleen feiten waar je zeker van bent. Vermijd dingen die snel veranderen, zoals huidige recordhouders, wie nu ergens de leiding heeft of actuele standen.",
+    "- Varieer binnen het thema in subonderwerpen. Begin met een makkelijke vraag en eindig met de lastigste.",
+    "- Maak het leuk en verrassend: kroegquiz, geen schoolexamen. De vraag verraadt het antwoord niet.",
+    "- fun_fact is één korte, leuke zin die de quizmaster na het antwoord kan vertellen.",
+  ].filter(Boolean).join("\n");
+}
+
+function friendlyError(Anthropic, e) {
+  if (Anthropic && e instanceof Anthropic.AuthenticationError) return "De API-key klopt niet. Controleer hem bij Instellingen.";
+  if (Anthropic && e instanceof Anthropic.PermissionDeniedError) return "Deze API-key heeft geen toegang tot dit model.";
+  if (Anthropic && e instanceof Anthropic.RateLimitError) return "Te veel verzoeken tegelijk. Wacht even en probeer opnieuw.";
+  if (Anthropic && e instanceof Anthropic.APIConnectionError) return "Geen verbinding met Claude. Heb je internet?";
+  if (Anthropic && e instanceof Anthropic.APIError) return `Fout van de API (${e.status ?? "?"}): ${e.message}`;
+  return e?.message || String(e);
+}
+
+function cleanQuestions(raw) {
+  if (!Array.isArray(raw?.questions) || raw.questions.length < QUESTIONS_PER_ISLAND) {
+    throw new Error("Claude gaf te weinig vragen terug. Probeer opnieuw.");
+  }
+  return raw.questions.slice(0, QUESTIONS_PER_ISLAND).map(q => {
+    const options = (q.options || []).map(o => String(o).trim()).filter(Boolean);
+    const answer = String(q.answer).trim();
+    const isMc = q.type === "meerkeuze" && options.length >= 2 && options.includes(answer);
+    return {
+      type: isMc ? "meerkeuze" : "open",
+      question: String(q.question).trim(),
+      options: isMc ? shuffle(options) : [],
+      answer,
+      funFact: String(q.fun_fact || "").trim(),
+    };
+  });
+}
+
+async function generateIsland(island) {
+  let Anthropic = null;
+  try {
+    Anthropic = await loadSdk();
+    const client = new Anthropic({ apiKey: localStorage.getItem(APIKEY_KEY), dangerouslyAllowBrowser: true });
+    const params = {
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: { type: "json_schema", schema: QUESTION_SCHEMA } },
+      system: "Je bent een ervaren quizmaster die pubquizvragen schrijft voor een vriendengroep. Je schrijft altijd in het Nederlands.",
+      messages: [{ role: "user", content: buildPrompt(island, S.quiz) }],
+    };
+    let res;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      res = await client.beta.messages.create(params);
+      if (res.stop_reason !== "schema_enforcement_failed") break;
+    }
+    if (res.stop_reason === "refusal") throw new Error("Claude wilde vragen over dit thema niet maken. Kies een ander thema.");
+    if (res.stop_reason !== "end_turn") throw new Error(`Onverwacht einde van het antwoord (${res.stop_reason}). Probeer opnieuw.`);
+    const text = res.content.filter(b => b.type === "text").map(b => b.text).join("");
+    island.questions = cleanQuestions(JSON.parse(text));
+    island.status = "ready";
+    island.error = "";
+  } catch (e) {
+    island.status = "error";
+    island.error = friendlyError(Anthropic, e);
+  }
+  save();
+  if (S.screen === "map") render();
+}
+
+async function generateMany(islands) {
+  islands.forEach(i => { i.status = "loading"; i.error = ""; });
+  save(); render();
+  const queue = [...islands];
+  const worker = async () => { while (queue.length) await generateIsland(queue.shift()); };
+  await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, worker));
+}
+
+/* ---------- Actions ---------- */
+function startQuiz() {
+  const st = S.setup;
+  const teams = st.teams.map(t => t.trim()).filter(Boolean);
+  const themes = [...st.selected, ...st.custom];
+  const key = (document.getElementById("apikey")?.value || "").trim();
+  if (key) localStorage.setItem(APIKEY_KEY, key);
+  if (!teams.length) return showSetupError("Voeg minstens één team toe.");
+  if (!themes.length) return showSetupError("Kies minstens één eiland.");
+  if (!localStorage.getItem(APIKEY_KEY)) return showSetupError("Vul je Anthropic API-key in om vragen te laten maken.");
+  setupError = "";
+  let customIdx = 0;
+  S.quiz = {
+    title: st.title.trim() || "Pubquiz",
+    difficulty: st.difficulty,
+    context: st.context.trim(),
+    teams: teams.map(name => ({ name, scores: {}, joker: null })),
+    islands: themes.map((theme, n) => ({
+      id: "i" + n + "_" + Date.now().toString(36),
+      theme,
+      emoji: PRESETS.find(p => p.theme === theme)?.emoji ?? CUSTOM_EMOJI[customIdx++ % CUSTOM_EMOJI.length],
+      grass: GRASS[n % GRASS.length],
+      status: "loading",
+      error: "",
+      questions: [],
+    })),
+  };
+  go("map");
+  generateMany(S.quiz.islands);
+}
+function showSetupError(msg) { setupError = msg; render(); }
+
+function exportQuiz() {
+  const blob = new Blob([JSON.stringify(S.quiz, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (S.quiz.title || "pubquiz").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") + ".json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function importQuiz(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const q = JSON.parse(reader.result);
+      if (!Array.isArray(q.islands) || !Array.isArray(q.teams)) throw new Error();
+      q.islands.forEach(i => { if (i.status === "loading") { i.status = "error"; i.error = "Niet afgemaakt, probeer opnieuw."; } });
+      S.quiz = q;
+      go("map");
+    } catch { showSetupError("Dit bestand is geen geldige quiz."); }
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- Views ---------- */
+function viewSetup() {
+  const st = S.setup;
+  const total = st.selected.length + st.custom.length;
+  const hasKey = !!localStorage.getItem(APIKEY_KEY);
+  return `
+  <div class="wrap">
+    <h1>🏝️ Pubquiz Eilanden</h1>
+    <p class="sub">Kies je eilanden, en Claude maakt op elk eiland ${QUESTIONS_PER_ISLAND} vragen. Daarna vaar je samen van eiland naar eiland.</p>
+    ${S.quiz ? `<div class="banner row"><div>Er is nog een quiz bezig: <b>${esc(S.quiz.title)}</b>.</div><div class="spacer"></div><button class="btn primary" data-action="resume">Verder spelen</button></div>` : ""}
+    <div class="grid two">
+      <div class="card">
+        <h3>👥 Quiz &amp; teams</h3>
+        <label class="field"><span>Naam van de quiz</span><input type="text" data-bind="title" value="${esc(st.title)}"></label>
+        <span style="font-weight:500">Teams</span>
+        <div style="margin-top:6px">
+          ${st.teams.map((t, i) => `
+            <div class="team-row">
+              <input type="text" data-team="${i}" value="${esc(t)}" placeholder="Teamnaam">
+              <button class="icon-btn" data-action="remove-team" data-i="${i}" title="Verwijder">✕</button>
+            </div>`).join("")}
+        </div>
+        <button class="btn small" data-action="add-team">+ Team toevoegen</button>
+        <hr style="border:0;border-top:1px dashed #e3dccb;margin:18px 0">
+        <label class="field"><span>Moeilijkheid</span>
+          <select data-bind="difficulty">
+            ${Object.keys(DIFFICULTY).map(d => `<option value="${d}" ${st.difficulty === d ? "selected" : ""}>${d[0].toUpperCase() + d.slice(1)}</option>`).join("")}
+          </select>
+        </label>
+        <label class="field"><span>Iets over jullie of de plek <span class="hint">(optioneel)</span></span>
+          <textarea data-bind="context" placeholder="Bijv.: vriendengroep van rond de 30, weekendje Ardennen, we houden van voetbal en slechte films.">${esc(st.context)}</textarea>
+        </label>
+      </div>
+      <div class="card">
+        <h3>🗺️ Eilanden <span class="hint">(${total} gekozen = ${total * QUESTIONS_PER_ISLAND} vragen)</span></h3>
+        <div class="chips">
+          ${PRESETS.map(p => `<button class="chip ${st.selected.includes(p.theme) ? "on" : ""}" data-action="toggle-theme" data-theme="${esc(p.theme)}">${p.emoji} ${esc(p.theme)}</button>`).join("")}
+        </div>
+        <span style="font-weight:500">Eigen eilanden</span>
+        <div class="chips" style="margin-top:6px">
+          ${st.custom.map((c, i) => `<button class="chip on" data-action="remove-custom" data-i="${i}">🏝️ ${esc(c)}<span class="x">✕</span></button>`).join("") || `<span class="hint">Nog geen. Bijvoorbeeld "Harry Potter", "Formule 1" of "Belgisch bier".</span>`}
+        </div>
+        <div class="row">
+          <input type="text" id="custom-theme" placeholder="Eigen thema..." style="flex:1">
+          <button class="btn" data-action="add-custom">Toevoegen</button>
+        </div>
+        <hr style="border:0;border-top:1px dashed #e3dccb;margin:18px 0">
+        <label class="field"><span>Anthropic API-key ${hasKey ? `<span class="hint">✓ opgeslagen op dit apparaat</span>` : ""}</span>
+          <input type="password" id="apikey" placeholder="${hasKey ? "•••••••• (laat leeg om de opgeslagen key te houden)" : "sk-ant-..."}" autocomplete="off">
+          <span class="hint">Maak er een aan op console.anthropic.com. De key blijft alleen in deze browser en gaat alleen naar Anthropic.</span>
+        </label>
+        ${hasKey ? `<button class="btn small" data-action="forget-key">Key vergeten</button>` : ""}
+      </div>
+    </div>
+    ${setupError ? `<div class="error-box">${esc(setupError)}</div>` : ""}
+    <div class="row" style="margin-top:22px">
+      <button class="btn primary big" data-action="start">✨ Maak de quiz</button>
+      <div class="spacer"></div>
+      <button class="btn ghost" data-action="import">📂 Quiz openen</button>
+      <input type="file" accept=".json,application/json" id="import-file" class="hidden-input">
+    </div>
+  </div>`;
+}
+
+function islandPositions(n) {
+  // Zigzag route from left to right across the sea.
+  if (n === 1) return [[50, 50]];
+  const rows = n > 6 ? [22, 52, 80] : [30, 70];
+  return Array.from({ length: n }, (_, i) => [9 + 82 * (i / (n - 1)), rows[i % rows.length]]);
+}
+
+function viewMap() {
+  const q = S.quiz;
+  const pos = islandPositions(q.islands.length);
+  const size = q.islands.length > 6 ? "clamp(56px, 9vw, 110px)" : "clamp(66px, 11vw, 140px)";
+  const allDone = q.islands.every(i => i.status === "done");
+  const loading = q.islands.filter(i => i.status === "loading").length;
+  const ranked = [...q.teams].sort((a, b) => teamTotal(b) - teamTotal(a));
+  const route = pos.map(([x, y]) => `${x},${y}`).join(" ");
+  return `
+  <div class="wrap">
+    <div class="topbar">
+      <h1>🏝️ ${esc(q.title)}</h1>
+      <div class="spacer"></div>
+      <button class="btn ghost small" data-action="export" title="Sla de quiz op als bestand">💾 Opslaan</button>
+      <button class="btn ghost small" data-action="to-setup">⚙️ Nieuwe quiz</button>
+    </div>
+    ${loading ? `<div class="banner"><span class="spin">🧭</span> Claude bedenkt vragen voor ${loading} eiland${loading > 1 ? "en" : ""}... Dit duurt ongeveer een minuut.</div>` : ""}
+    <div class="map-layout">
+      <div class="sea">
+        <svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polyline points="${route}" fill="none" stroke="rgba(255,255,255,.45)" vector-effect="non-scaling-stroke" style="stroke-width:3px;stroke-dasharray:9 9"/>
+        </svg>
+        ${q.islands.map((isl, idx) => {
+          const [x, y] = pos[idx];
+          const status = {
+            loading: `<span class="spin">⏳</span> vragen maken...`,
+            ready: `${QUESTIONS_PER_ISLAND} vragen`,
+            done: "✔ gespeeld",
+            error: "⚠ mislukt: klik om opnieuw",
+          }[isl.status];
+          return `
+          <button class="island ${isl.status}" style="left:${x}%;top:${y}%;--size:${size};--grass:${isl.grass}" data-action="open-island" data-id="${isl.id}" ${isl.status === "loading" ? "disabled" : ""} title="${esc(isl.error || isl.theme)}">
+            <div class="blob">${isl.emoji}</div>
+            ${isl.status === "done" ? `<span class="flag">🚩</span>` : ""}
+            <span class="label">${idx + 1}. ${esc(isl.theme)}</span>
+            <span class="status">${status}</span>
+          </button>`;
+        }).join("")}
+      </div>
+      <div class="card scoreboard">
+        <h3>🏆 Tussenstand</h3>
+        ${ranked.map((t, i) => `
+          <div class="score-row"><span>${["🥇", "🥈", "🥉"][i] ?? "&nbsp;&nbsp;"} ${esc(t.name)}${t.joker ? ` <span class="joker-tag">🃏 gebruikt</span>` : ""}</span><span class="pts">${fmt(teamTotal(t))}</span></div>`).join("")}
+        <p class="hint" style="margin:14px 0 0">Elk team mag één keer een 🃏 joker inzetten: dat eiland telt dubbel.</p>
+        ${allDone ? `<button class="btn primary" style="margin-top:16px;width:100%" data-action="final">🎉 Naar de uitslag</button>` : ""}
+        ${q.islands.some(i => i.status === "error") ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte eilanden opnieuw</button>` : ""}
+      </div>
+    </div>
+  </div>`;
+}
+
+function viewIsland() {
+  const isl = currentIsland();
+  const { phase, qIdx = 0 } = S.nav;
+  const idx = S.quiz.islands.indexOf(isl) + 1;
+  const total = isl.questions.length;
+  const progress = `<div class="progress">${isl.questions.map((_, i) => `<i class="${i <= qIdx ? "on" : ""}"></i>`).join("")}</div>`;
+  const top = `
+    <div class="topbar">
+      <button class="btn ghost small" data-action="to-map">← Kaart</button>
+      <div class="spacer"></div>
+      <span style="color:#bfe3f2">${isl.emoji} ${esc(isl.theme)}</span>
+    </div>`;
+
+  if (phase === "intro") {
+    return `<div class="wrap">${top}<div class="stage">
+      <div class="emoji">${isl.emoji}</div>
+      <div class="kicker">Eiland ${idx}</div>
+      <h1 style="font-size:clamp(2.4rem,7vw,5rem)">${esc(isl.theme)}</h1>
+      <p class="sub">${total} vragen. Pak pen en papier en schrijf je antwoorden op.</p>
+      <div class="navbar">
+        <button class="btn primary big" data-action="q-start">Aan land gaan ⛵</button>
+      </div>
+      ${isl.status === "done" ? `<p class="hint" style="color:#bfe3f2;margin-top:18px">Dit eiland is al gespeeld. Opnieuw spelen overschrijft de punten niet, tenzij je ze opnieuw invult.</p>` : ""}
+    </div></div>`;
+  }
+
+  if (phase === "q") {
+    const q = isl.questions[qIdx];
+    return `<div class="wrap">${top}<div class="stage">
+      <div class="kicker">Vraag ${qIdx + 1} van ${total}</div>
+      <p class="question">${esc(q.question)}</p>
+      ${q.type === "meerkeuze" ? `<div class="options">${q.options.map((o, i) => `<div class="option"><b>${"ABCD"[i] ?? i + 1}</b><span>${esc(o)}</span></div>`).join("")}</div>` : ""}
+      ${progress}
+      <div class="navbar">
+        <button class="btn ghost" data-action="q-prev" ${qIdx === 0 ? "disabled" : ""}>← Vorige</button>
+        <button class="btn primary" data-action="q-next">${qIdx === total - 1 ? "Klaar met vragen" : "Volgende →"}</button>
+      </div>
+      <div class="peek">Quizmaster: beweeg hier om te spieken → <span class="secret">${esc(q.answer)}</span></div>
+    </div></div>`;
+  }
+
+  if (phase === "break") {
+    return `<div class="wrap">${top}<div class="stage">
+      <div class="emoji">📝</div>
+      <h1>Pennen neer!</h1>
+      <p class="sub">Wissel de antwoordbriefjes om met een ander team, of lever ze in bij de quizmaster.</p>
+      <div class="navbar">
+        <button class="btn ghost" data-action="back-to-questions">← Terug naar de vragen</button>
+        <button class="btn primary big" data-action="a-start">Antwoorden onthullen 🔍</button>
+      </div>
+    </div></div>`;
+  }
+
+  if (phase === "a") {
+    const q = isl.questions[qIdx];
+    return `<div class="wrap">${top}<div class="stage">
+      <div class="kicker">Antwoord ${qIdx + 1} van ${total}</div>
+      <p class="question small">${esc(q.question)}</p>
+      ${q.type === "meerkeuze"
+        ? `<div class="options" style="margin-bottom:22px">${q.options.map((o, i) => `<div class="option ${o === q.answer ? "correct" : "dim"}"><b>${"ABCD"[i] ?? i + 1}</b><span>${esc(o)}</span></div>`).join("")}</div>`
+        : `<div class="answer">${esc(q.answer)}</div>`}
+      ${q.funFact ? `<p class="funfact">${esc(q.funFact)}</p>` : ""}
+      ${progress}
+      <div class="navbar">
+        <button class="btn ghost" data-action="a-prev" ${qIdx === 0 ? "disabled" : ""}>← Vorige</button>
+        <button class="btn primary" data-action="a-next">${qIdx === total - 1 ? "Punten invullen" : "Volgende →"}</button>
+      </div>
+    </div></div>`;
+  }
+
+  if (phase === "score") {
+    return `<div class="wrap">${top}<div class="stage">
+      <div class="emoji">🧮</div>
+      <h1>Punten voor ${esc(isl.theme)}</h1>
+      <p class="sub">Eén punt per goed antwoord (halve punten mogen ook).</p>
+      <div class="card score-table">
+        ${S.quiz.teams.map((t, i) => {
+          const jokerElsewhere = t.joker && t.joker !== isl.id;
+          return `
+          <div class="team">
+            <span class="name">${esc(t.name)}</span>
+            <input type="number" min="0" max="${total}" step="0.5" data-score="${i}" value="${t.scores[isl.id] ?? ""}" placeholder="0">
+            <label class="joker" title="${jokerElsewhere ? "Joker al gebruikt" : "Dit eiland telt dubbel"}">
+              <input type="checkbox" data-joker="${i}" ${t.joker === isl.id ? "checked" : ""} ${jokerElsewhere ? "disabled" : ""}> 🃏 joker
+            </label>
+          </div>`;
+        }).join("")}
+      </div>
+      <div class="navbar">
+        <button class="btn ghost" data-action="a-review">← Antwoorden</button>
+        <button class="btn primary big" data-action="save-scores">Opslaan &amp; terug naar de kaart</button>
+      </div>
+    </div></div>`;
+  }
+  return "";
+}
+
+function viewFinal() {
+  const q = S.quiz;
+  const ranked = [...q.teams].sort((a, b) => teamTotal(b) - teamTotal(a));
+  const podiumOrder = [ranked[1], ranked[0], ranked[2]];
+  const cls = ["p2", "p1", "p3"], place = [2, 1, 3];
+  return `
+  <div class="confetti">${Array.from({ length: 40 }, () => `<span style="left:${Math.random() * 100}%;animation-duration:${3 + Math.random() * 4}s;animation-delay:${Math.random() * 2}s">${["🎉", "🍻", "⭐", "🏆", "🎊"][Math.floor(Math.random() * 5)]}</span>`).join("")}</div>
+  <div class="wrap">
+    <div class="topbar">
+      <button class="btn ghost small" data-action="to-map">← Kaart</button>
+      <div class="spacer"></div>
+      <button class="btn ghost small" data-action="to-setup">⚙️ Nieuwe quiz</button>
+    </div>
+    <div style="text-align:center">
+      <div class="kicker" style="text-transform:uppercase;letter-spacing:.15em;color:#bfe3f2;font-weight:600">${esc(q.title)}</div>
+      <h1 style="font-size:clamp(2.2rem,6vw,4rem)">🏆 ${esc(ranked[0].name)} wint!</h1>
+    </div>
+    <div class="podium">
+      ${podiumOrder.map((t, i) => t ? `
+        <div class="step ${cls[i]}">
+          <div class="who">${esc(t.name)}</div>
+          <div class="pts">${fmt(teamTotal(t))} punten</div>
+          <div class="block">${place[i]}</div>
+        </div>` : "").join("")}
+    </div>
+    <div class="card" style="overflow-x:auto">
+      <table class="results">
+        <thead><tr><th>Eiland</th>${ranked.map(t => `<th>${esc(t.name)}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${q.islands.map(isl => `<tr><td>${isl.emoji} ${esc(isl.theme)}</td>${ranked.map(t => {
+            const p = t.scores[isl.id];
+            return `<td>${p == null ? "–" : fmt(p)}${t.joker === isl.id ? " 🃏×2" : ""}</td>`;
+          }).join("")}</tr>`).join("")}
+        </tbody>
+        <tfoot><tr><td>Totaal</td>${ranked.map(t => `<td>${fmt(teamTotal(t))}</td>`).join("")}</tr></tfoot>
+      </table>
+    </div>
+  </div>`;
+}
+
+function render() {
+  if (S.screen !== "setup" && !S.quiz) S.screen = "setup";
+  if (S.screen === "island" && !currentIsland()) S.screen = "map";
+  $app.innerHTML = { setup: viewSetup, map: viewMap, island: viewIsland, final: viewFinal }[S.screen]();
+}
+
+/* ---------- Events ---------- */
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.dataset.bind) { S.setup[t.dataset.bind] = t.value; save(); }
+  if (t.dataset.team != null) { S.setup.teams[+t.dataset.team] = t.value; save(); }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "import-file" && e.target.files[0]) importQuiz(e.target.files[0]);
+});
+document.addEventListener("keydown", e => {
+  if (e.target.id === "custom-theme" && e.key === "Enter") { e.preventDefault(); act("add-custom"); return; }
+  if (S.screen !== "island" || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  const phase = S.nav.phase;
+  if (e.key === "ArrowRight" || e.key === " ") {
+    e.preventDefault();
+    act({ intro: "q-start", q: "q-next", break: "a-start", a: "a-next" }[phase]);
+  } else if (e.key === "ArrowLeft") {
+    act({ q: "q-prev", a: "a-prev" }[phase]);
+  }
+});
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-action]");
+  if (el && !el.disabled) act(el.dataset.action, el);
+});
+
+function act(action, el) {
+  if (!action) return;
+  const st = S.setup;
+  const isl = S.screen === "island" ? currentIsland() : null;
+  const last = isl ? isl.questions.length - 1 : 0;
+  const qIdx = S.nav.qIdx ?? 0;
+  switch (action) {
+    case "add-team": st.teams.push(`Team ${st.teams.length + 1}`); save(); render(); break;
+    case "remove-team": st.teams.splice(+el.dataset.i, 1); save(); render(); break;
+    case "toggle-theme": {
+      const th = el.dataset.theme;
+      st.selected = st.selected.includes(th) ? st.selected.filter(x => x !== th) : [...st.selected, th];
+      save(); render(); break;
+    }
+    case "add-custom": {
+      const input = document.getElementById("custom-theme");
+      const v = input.value.trim();
+      if (v && !st.custom.includes(v) && !st.selected.includes(v)) { st.custom.push(v); save(); }
+      render();
+      document.getElementById("custom-theme")?.focus();
+      break;
+    }
+    case "remove-custom": st.custom.splice(+el.dataset.i, 1); save(); render(); break;
+    case "forget-key": localStorage.removeItem(APIKEY_KEY); render(); break;
+    case "start": startQuiz(); break;
+    case "resume": go("map"); break;
+    case "import": document.getElementById("import-file").click(); break;
+    case "export": exportQuiz(); break;
+    case "to-setup":
+      if (S.quiz && !confirm("Een nieuwe quiz maken? Bewaar de huidige eerst met 💾 Opslaan als je hem wilt houden.")) return;
+      S.quiz = null; go("setup"); break;
+    case "to-map": go("map"); break;
+    case "final": go("final"); break;
+    case "retry-all": generateMany(S.quiz.islands.filter(i => i.status === "error")); break;
+    case "open-island": {
+      const target = S.quiz.islands.find(i => i.id === el.dataset.id);
+      if (target.status === "error") {
+        if (!localStorage.getItem(APIKEY_KEY)) { alert("Er is geen API-key opgeslagen. Vul hem in via ⚙️ Nieuwe quiz."); return; }
+        generateMany([target]);
+      } else if (target.status === "ready" || target.status === "done") {
+        go("island", { islandId: target.id, phase: "intro" });
+      }
+      break;
+    }
+    case "q-start": go("island", { ...S.nav, phase: "q", qIdx: 0 }); break;
+    case "q-prev": if (qIdx > 0) go("island", { ...S.nav, qIdx: qIdx - 1 }); break;
+    case "q-next": go("island", qIdx < last ? { ...S.nav, qIdx: qIdx + 1 } : { ...S.nav, phase: "break" }); break;
+    case "back-to-questions": go("island", { ...S.nav, phase: "q", qIdx: last }); break;
+    case "a-start": go("island", { ...S.nav, phase: "a", qIdx: 0 }); break;
+    case "a-prev": if (qIdx > 0) go("island", { ...S.nav, qIdx: qIdx - 1 }); break;
+    case "a-next": go("island", qIdx < last ? { ...S.nav, qIdx: qIdx + 1 } : { ...S.nav, phase: "score" }); break;
+    case "a-review": go("island", { ...S.nav, phase: "a", qIdx: last }); break;
+    case "save-scores": {
+      S.quiz.teams.forEach((t, i) => {
+        const raw = document.querySelector(`[data-score="${i}"]`).value.replace(",", ".");
+        const pts = Math.max(0, Math.min(isl.questions.length, parseFloat(raw) || 0));
+        t.scores[isl.id] = pts;
+        const joker = document.querySelector(`[data-joker="${i}"]`);
+        if (joker.checked) t.joker = isl.id;
+        else if (t.joker === isl.id) t.joker = null;
+      });
+      isl.status = "done";
+      go("map");
+      break;
+    }
+  }
+}
+
+render();
+</script>
+</body>
+</html>
