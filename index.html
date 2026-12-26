@@ -205,6 +205,15 @@ const QUESTIONS_PER_ISLAND = 10;
 const MAX_PARALLEL = 2;          // claude.ai runs a couple of calls at once; more would only queue.
 const LOCAL_KEY = "pubquiz.state.v1";
 
+// On claude.ai the page asks Claude with the viewer's own account. Opened as a plain file
+// (on a laptop) it uses an Anthropic API key instead, kept only in this browser.
+const IN_CLAUDE = !!window.claude?.use;
+const APIKEY_KEY = "pubquiz.apikey";
+const API_MODEL = "claude-sonnet-5-6";
+const SDK_URL = "https://esm.sh/@anthropic-ai/sdk@1.25.0";
+function getKey() { try { return localStorage.getItem(APIKEY_KEY) || ""; } catch { return ""; } }
+function setKey(v) { try { v ? localStorage.setItem(APIKEY_KEY, v) : localStorage.removeItem(APIKEY_KEY); } catch {} }
+
 const PRESETS = [
   { theme: "Muziek", emoji: "🎵" },
   { theme: "Film & TV", emoji: "🎬" },
@@ -341,9 +350,77 @@ function buildPrompt(island, quiz) {
   ].filter(s => s !== null).join("\n");
 }
 
-const STOP_CODES = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "rate_limited", "session_expired"];
+const QUESTION_SCHEMA = {
+  type: "object",
+  properties: {
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string", enum: ["open", "meerkeuze"] },
+          question: { type: "string" },
+          options: { type: "array", items: { type: "string" } },
+          answer: { type: "string" },
+          fun_fact: { type: "string" },
+        },
+        required: ["type", "question", "options", "answer", "fun_fact"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["questions"],
+  additionalProperties: false,
+};
+
+let sdkPromise = null;
+function loadSdk() {
+  // Loaded only when generating, so playing works offline.
+  if (!sdkPromise) sdkPromise = import(SDK_URL).then(m => m.default).catch(e => { sdkPromise = null; throw e; });
+  return sdkPromise;
+}
+
+// Asks the Anthropic API for one round. Errors come back as {code, message} like the claude.ai ones.
+async function askApi(prompt) {
+  let Anthropic;
+  try { Anthropic = await loadSdk(); } catch { throw { code: "offline" }; }
+  const client = new Anthropic({ apiKey: getKey(), dangerouslyAllowBrowser: true });
+  const params = {
+    model: API_MODEL,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "medium", format: { type: "json_schema", schema: QUESTION_SCHEMA } },
+    messages: [{ role: "user", content: prompt }],
+  };
+  let res;
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      res = await client.beta.messages.create(params);
+      if (res.stop_reason !== "schema_enforcement_failed") break;
+    }
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw { code: "bad_key" };
+    if (e instanceof Anthropic.RateLimitError) throw { code: "rate_limited" };
+    if (e instanceof Anthropic.APIConnectionError) throw { code: "offline" };
+    // An empty balance has no error class of its own; the API says so in the message.
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) throw { code: "no_credit" };
+    if (e instanceof Anthropic.APIError) throw { code: "api_error", message: `Fout van de API (${e.status ?? "?"}): ${e.message}` };
+    throw e;
+  }
+  if (res.stop_reason === "refusal") throw { code: "refused" };
+  if (res.stop_reason !== "end_turn") throw { message: `Het antwoord stopte te vroeg (${res.stop_reason}). Klik om opnieuw te proberen.` };
+  const text = res.content.filter(b => b.type === "text").map(b => b.text).join("");
+  try { return JSON.parse(text); } catch { throw { code: "invalid_json" }; }
+}
+
+const STOP_CODES = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "rate_limited", "session_expired", "bad_key", "no_credit", "offline", "no_key"];
 function errorText(e) {
   switch (e?.code) {
+    case "bad_key": return "De API-key klopt niet of heeft geen toegang. Vul hem opnieuw in.";
+    case "no_key": return "Er is geen API-key ingevuld. Vul hem hiernaast in.";
+    case "no_credit": return "Je API-tegoed is op. Waardeer het op in de Anthropic Console en probeer opnieuw.";
+    case "offline": return "Geen verbinding met Claude. Heb je internet?";
     case "not_granted": return "Je hebt de pagina geen toestemming gegeven om Claude te gebruiken. Herlaad de pagina en kies Toestaan.";
     case "rate_limited": return e.reason === "usage_limit"
       ? "Je Claude-gebruikslimiet is bereikt. Probeer het later opnieuw."
@@ -375,10 +452,9 @@ function cleanQuestions(raw) {
   });
 }
 
-async function generateIsland(sample, island) {
+async function generateIsland(ask, island) {
   try {
-    // One call per island on the default tier: good questions, and it spares the viewer's usage.
-    const data = await sample.json(buildPrompt(island, S.quiz), { modelTier: "default", cache: false });
+    const data = await ask(buildPrompt(island, S.quiz));
     island.questions = cleanQuestions(data);
     island.status = "ready";
     island.error = "";
@@ -396,16 +472,25 @@ async function generateIsland(sample, island) {
 async function generateMany(islands) {
   islands.forEach(i => { i.status = "loading"; i.error = ""; });
   save(); render();
-  const sample = await window.claude?.use?.("sample");
-  if (!sample) {
-    islands.forEach(i => { i.status = "error"; i.error = "Claude is hier niet beschikbaar. Open de quiz op claude.ai terwijl je bent ingelogd."; });
+  // One call per round: on claude.ai the default tier, elsewhere Sonnet through the API.
+  let ask = null, missing = "sampling_disabled";
+  if (IN_CLAUDE) {
+    const sample = await window.claude.use("sample");
+    if (sample) ask = prompt => sample.json(prompt, { modelTier: "default", cache: false });
+  } else if (getKey()) {
+    ask = askApi;
+  } else {
+    missing = "no_key";
+  }
+  if (!ask) {
+    islands.forEach(i => { i.status = "error"; i.error = errorText({ code: missing }); });
     save(); render(); return;
   }
   const queue = [...islands];
   let stopped = null;
   const worker = async () => {
     while (queue.length && !stopped) {
-      const code = await generateIsland(sample, queue.shift());
+      const code = await generateIsland(ask, queue.shift());
       if (STOP_CODES.includes(code)) stopped = code;
     }
   };
@@ -424,6 +509,7 @@ function startQuiz() {
   const themes = [...st.selected, ...st.custom];
   if (!teams.length) return showSetupError(W(st.mode).none, 1);
   if (!themes.length) return showSetupError("Kies minstens één thema.", 2);
+  if (!IN_CLAUDE && !getKey()) return showSetupError("Vul je Anthropic API-key in om de vragen te laten maken.", 3);
   setupError = "";
   let customIdx = 0;
   S.quiz = {
@@ -540,7 +626,20 @@ function setupDetails() {
         <label class="field"><span>Iets over jullie of de plek <span class="hint">(optioneel)</span></span>
           <textarea id="f-context" data-bind="context" placeholder="Bijv.: vriendengroep van rond de 30, weekendje Ardennen, we houden van voetbal en slechte films.">${esc(st.context)}</textarea>
         </label>
-        <p class="hint" style="margin:6px 0 0">Je quiz: ${total} ronde${total === 1 ? "" : "s"} = ${total * QUESTIONS_PER_ISLAND} vragen. Ze worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig. Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>`;
+        ${IN_CLAUDE ? "" : keyField()}
+        <p class="hint" style="margin:6px 0 0">Je quiz: ${total} ronde${total === 1 ? "" : "s"} = ${total * QUESTIONS_PER_ISLAND} vragen. ${IN_CLAUDE
+          ? "Ze worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig."
+          : `Ze worden gemaakt met Claude Sonnet 5.6 via je API-key, voor ongeveer 3 cent per ronde (geschat, dus zo'n ${Math.max(1, Math.round(total * 3))} cent voor deze quiz).`} Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>`;
+}
+
+function keyField() {
+  const has = !!getKey();
+  return `
+        <label class="field"><span>Anthropic API-key ${has ? `<span class="hint">✓ opgeslagen in deze browser</span>` : ""}</span>
+          <input type="password" id="apikey" autocomplete="off" placeholder="${has ? "•••••••• (laat leeg om de opgeslagen key te houden)" : "sk-ant-..."}">
+          <span class="hint">De key blijft alleen in deze browser en gaat alleen naar Anthropic.</span>
+        </label>
+        ${has ? `<button class="btn small" data-action="forget-key" style="margin:-4px 0 12px">Key vergeten</button>` : ""}`;
 }
 
 function setupRounds() {
@@ -601,6 +700,7 @@ function viewMap() {
         ${allDone ? `<button class="btn primary" style="margin-top:16px;width:100%" data-action="final">🎉 Naar de uitslag</button>` : ""}
         ${q.islands.some(i => i.status === "error") && !loading ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte rondes opnieuw</button>` : ""}
         ${q.islands.find(i => i.status === "error") ? `<p class="hint" style="margin:10px 0 0">${esc(q.islands.find(i => i.status === "error").error)}</p>` : ""}
+        ${!IN_CLAUDE && q.islands.some(i => i.status === "error") && !loading ? `<div style="margin-top:14px">${keyField()}</div>` : ""}
       </div>
     </div>
   </div>`;
@@ -761,6 +861,8 @@ document.addEventListener("input", e => {
   const t = e.target;
   if (t.dataset.bind) { S.setup[t.dataset.bind] = t.value; save(); }
   if (t.dataset.team != null) { S.setup.teams[+t.dataset.team] = t.value; save(); }
+  // The key is kept apart from the quiz state, so it is never part of a saved quiz.
+  if (t.id === "apikey" && t.value.trim()) setKey(t.value.trim());
 });
 document.addEventListener("keydown", e => {
   if (e.target.id === "custom-theme" && e.key === "Enter") { e.preventDefault(); act("add-custom"); return; }
@@ -808,6 +910,7 @@ function act(action, el) {
       break;
     }
     case "remove-custom": st.custom.splice(+el.dataset.i, 1); save(); render(); break;
+    case "forget-key": setKey(""); render(); break;
     case "start": startQuiz(); break;
     case "step-next": {
       const step = S.nav.step ?? 0;

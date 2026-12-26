@@ -2,14 +2,24 @@
 
 Een pubquiz voor een weekendje weg met vrienden, of gewoon voor jezelf. Je kiest een paar thema's, en Claude maakt voor elk thema een ronde van 10 vragen. Daarna speel je de quiz ronde voor ronde.
 
+## Twee manieren om hem te gebruiken
+
+Het is één bestand (`index.html`) dat op twee plekken werkt.
+
+| | **Lokaal met API-key** | **Op claude.ai** |
+|---|---|---|
+| Openen | Dubbelklik op `index.html` | https://claude.ai/artifact/BRcLF1BHHtrKMwxNKTwPfT |
+| Vragen gemaakt door | Claude Sonnet 5.6, via je Anthropic API-key | Je eigen Claude-abonnement |
+| Kosten | Ongeveer 3 cent per ronde (geschat): met $5 maak je zo'n 30 quizzen van 5 rondes | Geen extra kosten; het gaat van je abonnementslimieten af |
+| Opslaan | In deze browser | In je Claude-account, ook op andere apparaten |
+| Internet | Alleen nodig om de vragen te maken; spelen kan offline | Nodig om de pagina te openen |
+
+Een API-key maak je aan op https://console.anthropic.com. Vul hem in bij stap 3 van de quiz. De key blijft in je browser en gaat alleen naar Anthropic. Zet hem nooit in een bestand of in git.
+
 ## Starten
 
-De quiz draait als artifact op claude.ai: https://claude.ai/artifact/BRcLF1BHHtrKMwxNKTwPfT
-
-Je hebt geen API-key nodig: de vragen worden gemaakt met je eigen Claude-account en gaan van je abonnementslimieten af. Elke ronde is één vraag aan Claude, op het standaardmodel.
-
 1. Klik op **Begin** en loop de drie stappen door. Kies of je in teams speelt of solo (ieder voor zich, of helemaal alleen). Vul daarna de teams of spelers, de thema's en de moeilijkheid in. Je kunt ook eigen thema's toevoegen, bijvoorbeeld "Harry Potter".
-2. Klik op **Maak de quiz**. De eerste keer vraagt claude.ai of de pagina Claude mag gebruiken; kies **Toestaan**.
+2. Klik op **Maak de quiz**. Op claude.ai vraagt de pagina de eerste keer of hij Claude mag gebruiken; kies dan **Toestaan**.
 3. De rondes worden twee tegelijk gemaakt. Laat de pagina open tot ze klaar zijn.
 
 ## Spelen
@@ -23,13 +33,11 @@ Je hebt geen API-key nodig: de vragen worden gemaakt met je eigen Claude-account
 
 ## Goed om te weten
 
-- **Maak de quiz thuis van tevoren.** Hij wordt automatisch bewaard in je eigen account, dus je kunt hem op een ander apparaat verder spelen als je daar met hetzelfde Claude-account bent ingelogd.
-- De quiz is privé: ook als je de link deelt, kunnen anderen jouw vragen en antwoorden niet zien.
-- Je hebt internet nodig om de pagina op claude.ai te openen.
-- Lukt een ronde niet, dan klik je erop om het opnieuw te proberen.
+- **Maak de quiz thuis van tevoren**, zodat je tijdens het weekend alleen nog hoeft te spelen.
+- Op claude.ai is de quiz privé: ook als je de link deelt, kunnen anderen jouw vragen en antwoorden niet zien.
+- Lukt een ronde niet, dan klik je erop om het opnieuw te proberen. Is de key fout of je tegoed op, dan stopt de pagina meteen en zie je wat er mis is.
 
 ## Technisch
 
-- Alles zit in één bestand (`index.html`). De pagina gebruikt de mogelijkheden van claude.ai-artifacts: `sample` om Claude vragen te laten maken, en `db` en `user` om de quiz privé per account te bewaren.
-- Buiten claude.ai, bijvoorbeeld als je het bestand lokaal opent, kan de pagina geen vragen maken.
-- De eerste versie werkte met een eigen API-key. Die staat nog in de git-geschiedenis (commit `55f346f`).
+- Op claude.ai gebruikt de pagina de mogelijkheden van artifacts: `sample` om Claude vragen te laten maken, en `db` en `user` om de quiz privé per account te bewaren.
+- Lokaal laadt de pagina de Anthropic SDK (vanaf esm.sh) pas als je vragen laat maken. Hij vraagt per ronde om gestructureerde JSON van `claude-sonnet-5-6`, met server-side fallbacks aan.
