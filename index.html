@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pubquiz Eilanden</title>
-<meta name="claude:search" content="Een pubquiz-maker voor een vriendengroep: kies thema-eilanden en Claude schrijft per eiland tien Nederlandstalige vragen. De quizmaster toont vragen en antwoorden op één scherm, houdt punten bij per team of per speler (solo kan ook) met een joker, en sluit af met een podium. Ziet eruit als een zeekaart met eilanden langs een vaarroute.">
+<title>Pubquiz Maker</title>
+<meta name="claude:search" content="Een pubquiz-maker voor een vriendengroep: kies thema's en Claude schrijft per ronde tien Nederlandstalige vragen. De quizmaster toont vragen en antwoorden op één scherm, houdt punten bij per team of per speler (solo kan ook) met een joker, en sluit af met een podium. Ziet eruit als een kroegquiz: donkergroen als een krijtbord, met crèmekleurige kaarten.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --ocean-1: #0b3d5c;
-    --ocean-2: #0e5a7e;
-    --ocean-3: #1784a8;
+    --pub-1: #0f2a20;
+    --pub-2: #1b4a37;
+    --pub-3: #2f7a57;
     --sand: #f4d58d;
     --sand-dark: #d9b463;
     --ink: #10263a;
@@ -23,7 +23,9 @@
     --radius: 18px;
     --font: "Fredoka", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { overflow-x: clip; }
+  .round .theme, .who, .score-row span { overflow-wrap: anywhere; }
   html, body { margin: 0; min-height: 100%; }
   body {
     font-family: var(--font);
@@ -31,7 +33,7 @@
     background:
       radial-gradient(ellipse at 20% 10%, rgba(255,255,255,.10), transparent 50%),
       radial-gradient(ellipse at 80% 90%, rgba(0,0,0,.25), transparent 55%),
-      linear-gradient(160deg, var(--ocean-2), var(--ocean-1));
+      linear-gradient(160deg, var(--pub-2), var(--pub-1));
     background-attachment: fixed;
   }
   button, input, select, textarea { font-family: inherit; font-size: 1rem; }
@@ -39,7 +41,7 @@
   .wrap { max-width: 1200px; margin: 0 auto; padding: 24px; }
   h1, h2, h3 { margin: 0 0 .4em; font-weight: 600; letter-spacing: .01em; }
   h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
-  .sub { color: #bfe3f2; margin: 0 0 1.5rem; }
+  .sub { color: #cfe3d6; margin: 0 0 1.5rem; }
 
   /* Cards and controls */
   .card {
@@ -57,7 +59,7 @@
     width: 100%; padding: 10px 12px; border: 2px solid #e3dccb; border-radius: 12px;
     background: #fff; color: var(--ink);
   }
-  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ocean-3); }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--pub-3); }
   textarea { resize: vertical; min-height: 70px; }
   .hint { font-size: .85rem; color: var(--muted); font-weight: 400; }
   .btn {
@@ -86,7 +88,7 @@
     border: 2px solid #e3dccb; background: #fff; color: var(--ink);
     border-radius: 999px; padding: 7px 14px; font-weight: 500;
   }
-  .chip.on { background: var(--ocean-3); border-color: var(--ocean-3); color: #fff; }
+  .chip.on { background: var(--pub-3); border-color: var(--pub-3); color: #fff; }
   .chip .x { margin-left: 6px; opacity: .7; }
 
   .banner {
@@ -100,45 +102,26 @@
   .topbar h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 2.1rem); }
 
   /* Map */
-  .map-layout { display: grid; grid-template-columns: 1fr 280px; gap: 18px; }
-  @media (max-width: 950px) { .map-layout { grid-template-columns: 1fr; } }
-  .sea {
-    position: relative; aspect-ratio: 16 / 10; border-radius: 26px; overflow: hidden;
-    background:
-      repeating-radial-gradient(circle at 30% 40%, rgba(255,255,255,.035) 0 12px, transparent 12px 34px),
-      linear-gradient(180deg, #1993b8, #0f6c92 60%, #0b5677);
-    box-shadow: inset 0 0 60px rgba(0,0,0,.35), 0 12px 30px rgba(0,0,0,.3);
+  .map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; }
+  @media (max-width: 950px) { .map-layout { grid-template-columns: minmax(0, 1fr); } }
+  .rounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 14px; align-content: start; }
+  @media (max-width: 500px) { .rounds { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .round { min-height: 140px; padding: 14px; } .round .theme { font-size: 1.05rem; } }
+  .round {
+    border: 0; border-radius: var(--radius); padding: 18px; text-align: left; color: var(--ink);
+    background: var(--paper); box-shadow: 0 6px 0 rgba(0,0,0,.25);
+    display: flex; flex-direction: column; gap: 6px; min-height: 170px; transition: transform .15s;
   }
-  .sea svg.route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .island {
-    position: absolute; transform: translate(-50%, -50%);
-    border: 0; background: none; padding: 0; color: var(--ink);
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    transition: transform .2s;
-  }
-  .island:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.07); }
-  .island:disabled { cursor: default; }
-  .island .blob {
-    width: var(--size); aspect-ratio: 1; display: grid; place-items: center;
-    font-size: calc(var(--size) * .42);
-    border-radius: 58% 42% 55% 45% / 48% 58% 42% 52%;
-    background:
-      radial-gradient(circle at 50% 45%, var(--grass) 0 48%, var(--sand) 49% 63%, rgba(255,255,255,.55) 64% 67%, transparent 68%);
-    filter: drop-shadow(0 8px 10px rgba(0,0,0,.3));
-  }
-  .island .label {
-    background: var(--paper); border-radius: 999px; padding: 3px 12px; font-weight: 600;
-    font-size: clamp(.72rem, 1.3vw, .95rem); white-space: nowrap; box-shadow: 0 3px 8px rgba(0,0,0,.25);
-    max-width: 18vw; overflow: hidden; text-overflow: ellipsis;
-  }
-  .island .status { font-size: clamp(.65rem, 1.1vw, .8rem); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
-  .island.done .blob { filter: drop-shadow(0 8px 10px rgba(0,0,0,.3)) saturate(.6); }
-  .island.done .flag {
-    position: absolute; top: -6px; right: 4px; font-size: calc(var(--size) * .3);
-  }
-  .island.loading .blob { animation: bob 1.6s ease-in-out infinite; opacity: .8; }
-  .island.error .label { background: #ffd2c6; }
-  @keyframes bob { 50% { transform: translateY(-6px) rotate(-3deg); } }
+  .round:hover:not(:disabled) { transform: translateY(-3px); }
+  .round:disabled { cursor: default; }
+  .round .num { font-size: .85rem; font-weight: 600; color: var(--muted); }
+  .round .icon { font-size: 2.6rem; line-height: 1.1; }
+  .round .theme { font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+  .round .status { margin-top: auto; font-size: .9rem; color: var(--pub-3); font-weight: 500; }
+  .round.done { background: #e9e3d3; }
+  .round.done .icon { filter: grayscale(.5); }
+  .round.loading { opacity: .8; }
+  .round.error { background: #ffe3dc; }
+  .round.error .status { color: #a33a1d; }
   .spin { display: inline-block; animation: rot 1s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
 
@@ -154,16 +137,16 @@
     align-items: center; justify-content: center; text-align: center; padding: 20px;
   }
   .stage .emoji { font-size: clamp(4rem, 12vw, 8rem); line-height: 1; margin-bottom: 10px; }
-  .stage .kicker { text-transform: uppercase; letter-spacing: .15em; color: #bfe3f2; font-weight: 600; margin-bottom: 10px; }
+  .stage .kicker { text-transform: uppercase; letter-spacing: .15em; color: #cfe3d6; font-weight: 600; margin-bottom: 10px; }
   .question { font-size: clamp(1.6rem, 4.2vw, 3.2rem); font-weight: 600; line-height: 1.2; max-width: 1000px; margin: 0 0 28px; }
-  .question.small { font-size: clamp(1.1rem, 2.4vw, 1.6rem); font-weight: 500; color: #d7eef7; margin-bottom: 18px; }
+  .question.small { font-size: clamp(1.1rem, 2.4vw, 1.6rem); font-weight: 500; color: #e2efe6; margin-bottom: 18px; }
   .options { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(900px, 100%); }
   @media (max-width: 650px) { .options { grid-template-columns: 1fr; } }
   .option {
     background: var(--paper); color: var(--ink); border-radius: 16px; padding: 16px 20px;
     font-size: clamp(1.05rem, 2.2vw, 1.5rem); text-align: left; display: flex; gap: 14px; align-items: center;
   }
-  .option b { background: var(--ocean-3); color: #fff; border-radius: 10px; min-width: 2.1em; height: 2.1em; display: grid; place-items: center; }
+  .option b { background: var(--pub-3); color: #fff; border-radius: 10px; min-width: 2.1em; height: 2.1em; display: grid; place-items: center; }
   .option.correct { background: #d6f5e4; outline: 4px solid var(--ok); }
   .option.correct b { background: var(--ok); }
   .option.dim { opacity: .45; }
@@ -172,13 +155,13 @@
     font-size: clamp(1.6rem, 4.5vw, 3rem); font-weight: 700; box-shadow: 0 8px 0 var(--sand-dark);
     margin-bottom: 22px; max-width: 1000px;
   }
-  .funfact { max-width: 800px; color: #d7eef7; font-size: clamp(1rem, 2vw, 1.3rem); }
+  .funfact { max-width: 800px; color: #e2efe6; font-size: clamp(1rem, 2vw, 1.3rem); }
   .funfact::before { content: "💡 "; }
   .progress { display: flex; gap: 6px; justify-content: center; margin: 26px 0 0; }
   .progress i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.25); }
   .progress i.on { background: var(--sand); }
   .navbar { display: flex; gap: 12px; justify-content: center; margin-top: 26px; flex-wrap: wrap; }
-  .peek { margin-top: 18px; font-size: .95rem; color: #bfe3f2; }
+  .peek { margin-top: 18px; font-size: .95rem; color: #cfe3d6; }
   .peek .secret { filter: blur(7px); transition: filter .2s; background: rgba(0,0,0,.2); padding: 2px 8px; border-radius: 6px; }
   .peek:hover .secret { filter: none; }
 
@@ -197,7 +180,7 @@
   .podium .p2 .block { height: 140px; background: #dfe6ec; }
   .podium .p3 .block { height: 105px; background: #e8b07f; }
   .podium .who { font-weight: 600; font-size: 1.25rem; margin-bottom: 6px; word-break: break-word; }
-  .podium .pts { color: #bfe3f2; margin-bottom: 8px; }
+  .podium .pts { color: #cfe3d6; margin-bottom: 8px; }
   table.results { width: 100%; border-collapse: collapse; }
   table.results th, table.results td { padding: 8px 10px; text-align: center; border-bottom: 1px solid #eee3cc; }
   table.results th:first-child, table.results td:first-child { text-align: left; }
@@ -235,7 +218,7 @@ const PRESETS = [
   { theme: "Games", emoji: "🎮" },
   { theme: "Kunst & Cultuur", emoji: "🎨" },
 ];
-const CUSTOM_EMOJI = ["🏝️", "🌴", "🐚", "⛵", "🦜", "🌋", "🐠", "🗺️"];
+const CUSTOM_EMOJI = ["❓", "🎯", "💡", "🧠", "🎲", "🍀", "🔥", "⭐"];
 const GRASS = ["#5cbf6b", "#7ccf5a", "#49b59b", "#9ac85a", "#5fb88a", "#8fc46b", "#4fae7d", "#b5c95a", "#62c29a", "#7fb85c"];
 const DIFFICULTY = {
   makkelijk: "makkelijk: iedereen moet mee kunnen doen, ook mensen die zelden quizzen",
@@ -336,10 +319,10 @@ function buildPrompt(island, quiz) {
   return [
     "Je bent een ervaren quizmaster die pubquizvragen schrijft voor een vriendengroep. Schrijf alles in het Nederlands.",
     "",
-    `Schrijf precies ${QUESTIONS_PER_ISLAND} pubquizvragen voor het eiland "${island.theme}".`,
+    `Schrijf precies ${QUESTIONS_PER_ISLAND} pubquizvragen voor de ronde "${island.theme}".`,
     `Moeilijkheid: ${DIFFICULTY[quiz.difficulty]}.`,
     quiz.context ? `Over de groep en de setting (gebruik dit waar het past, bijvoorbeeld voor een paar vragen): ${quiz.context}` : "",
-    others.length ? `De andere eilanden in deze quiz zijn: ${others.join(", ")}. Zorg dat jouw vragen daar niet mee overlappen.` : "",
+    others.length ? `De andere rondes in deze quiz zijn: ${others.join(", ")}. Zorg dat jouw vragen daar niet mee overlappen.` : "",
     "",
     "Eisen:",
     "- Ongeveer 7 open vragen en 3 meerkeuzevragen, door elkaar.",
@@ -361,7 +344,7 @@ function errorText(e) {
     case "not_granted": return "Je hebt de pagina geen toestemming gegeven om Claude te gebruiken. Herlaad de pagina en kies Toestaan.";
     case "rate_limited": return e.reason === "usage_limit"
       ? "Je Claude-gebruikslimiet is bereikt. Probeer het later opnieuw."
-      : "Even te veel tegelijk. Wacht een minuutje en klik dan op het eiland.";
+      : "Even te veel tegelijk. Wacht een minuutje en klik dan op de ronde.";
     case "session_expired": return "Je bent uitgelogd bij Claude. Log opnieuw in en probeer het nog eens.";
     case "refused": return "Claude wilde vragen over dit thema niet maken. Kies een ander thema.";
     case "invalid_json": return "Het antwoord was niet goed leesbaar. Klik om opnieuw te proberen.";
@@ -437,7 +420,7 @@ function startQuiz() {
   const teams = st.teams.map(t => t.trim()).filter(Boolean);
   const themes = [...st.selected, ...st.custom];
   if (!teams.length) return showSetupError(W(st.mode).none);
-  if (!themes.length) return showSetupError("Kies minstens één eiland.");
+  if (!themes.length) return showSetupError("Kies minstens één thema.");
   setupError = "";
   let customIdx = 0;
   S.quiz = {
@@ -463,7 +446,7 @@ function showSetupError(msg) { setupError = msg; render(); }
 
 /* ---------- Views ---------- */
 function viewLoading() {
-  return `<div class="wrap"><div class="stage"><div class="emoji"><span class="spin">🧭</span></div><p class="sub">Quiz laden...</p></div></div>`;
+  return `<div class="wrap"><div class="stage"><div class="emoji"><span class="spin">🍺</span></div><p class="sub">Quiz laden...</p></div></div>`;
 }
 
 function viewSetup() {
@@ -472,8 +455,8 @@ function viewSetup() {
   const total = st.selected.length + st.custom.length;
   return `
   <div class="wrap">
-    <h1>🏝️ Pubquiz Eilanden</h1>
-    <p class="sub">Kies je eilanden, en Claude maakt op elk eiland ${QUESTIONS_PER_ISLAND} vragen. Daarna vaar je samen van eiland naar eiland.</p>
+    <h1>🍻 Pubquiz Maker</h1>
+    <p class="sub">Kies je thema's, en Claude maakt per ronde ${QUESTIONS_PER_ISLAND} vragen. Daarna speel je de quiz ronde voor ronde.</p>
     ${S.quiz ? `<div class="banner row"><div>Er is nog een quiz bezig: <b>${esc(S.quiz.title)}</b>.</div><div class="spacer"></div><button class="btn primary" data-action="resume">Verder spelen</button></div>` : ""}
     <div class="grid two">
       <div class="card">
@@ -505,19 +488,19 @@ function viewSetup() {
         </label>
       </div>
       <div class="card">
-        <h3>🗺️ Eilanden <span class="hint">(${total} gekozen = ${total * QUESTIONS_PER_ISLAND} vragen)</span></h3>
+        <h3>🎯 Rondes <span class="hint">(${total} gekozen = ${total * QUESTIONS_PER_ISLAND} vragen)</span></h3>
         <div class="chips">
           ${PRESETS.map(p => `<button class="chip ${st.selected.includes(p.theme) ? "on" : ""}" data-action="toggle-theme" data-theme="${esc(p.theme)}">${p.emoji} ${esc(p.theme)}</button>`).join("")}
         </div>
-        <span style="font-weight:500">Eigen eilanden</span>
+        <span style="font-weight:500">Eigen thema's</span>
         <div class="chips" style="margin-top:6px">
-          ${st.custom.map((c, i) => `<button class="chip on" data-action="remove-custom" data-i="${i}">🏝️ ${esc(c)}<span class="x">✕</span></button>`).join("") || `<span class="hint">Nog geen. Bijvoorbeeld "Harry Potter", "Formule 1" of "Belgisch bier".</span>`}
+          ${st.custom.map((c, i) => `<button class="chip on" data-action="remove-custom" data-i="${i}">✏️ ${esc(c)}<span class="x">✕</span></button>`).join("") || `<span class="hint">Nog geen. Bijvoorbeeld "Harry Potter", "Formule 1" of "Belgisch bier".</span>`}
         </div>
         <div class="row">
           <input type="text" id="custom-theme" placeholder="Eigen thema..." aria-label="Eigen thema" style="flex:1">
           <button class="btn" data-action="add-custom">Toevoegen</button>
         </div>
-        <p class="hint" style="margin:18px 0 0">De vragen worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig. Elk eiland is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>
+        <p class="hint" style="margin:18px 0 0">De vragen worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig. Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>
       </div>
     </div>
     ${setupError ? `<div class="error-box">${esc(setupError)}</div>` : ""}
@@ -527,47 +510,34 @@ function viewSetup() {
   </div>`;
 }
 
-function islandPositions(n) {
-  // Zigzag route from left to right across the sea.
-  if (n === 1) return [[50, 50]];
-  const rows = n > 6 ? [22, 52, 80] : [30, 70];
-  return Array.from({ length: n }, (_, i) => [9 + 82 * (i / (n - 1)), rows[i % rows.length]]);
-}
-
+// Internal names (islands, map) stay as they were so saved quizzes keep loading; on screen they are rounds.
 function viewMap() {
   const q = S.quiz;
-  const pos = islandPositions(q.islands.length);
-  const size = q.islands.length > 6 ? "clamp(56px, 9vw, 110px)" : "clamp(66px, 11vw, 140px)";
   const allDone = q.islands.every(i => i.status === "done");
   const loading = q.islands.filter(i => i.status === "loading").length;
   const ranked = [...q.teams].sort((a, b) => teamTotal(b) - teamTotal(a));
-  const route = pos.map(([x, y]) => `${x},${y}`).join(" ");
   return `
   <div class="wrap">
     <div class="topbar">
-      <h1>🏝️ ${esc(q.title)}</h1>
+      <h1>🍻 ${esc(q.title)}</h1>
       <div class="spacer"></div>
       <button class="btn ghost small" data-action="to-setup">${confirmNew ? "Zeker? Klik nog een keer" : "⚙️ Nieuwe quiz"}</button>
     </div>
-    ${loading ? `<div class="banner"><span class="spin">🧭</span> Claude bedenkt vragen voor ${loading} eiland${loading > 1 ? "en" : ""}... Reken op ongeveer een minuut per twee eilanden. Laat deze pagina open.</div>` : ""}
+    ${loading ? `<div class="banner"><span class="spin">🍺</span> Claude bedenkt vragen voor ${loading} ronde${loading > 1 ? "s" : ""}... Reken op ongeveer een minuut per twee rondes. Laat deze pagina open.</div>` : ""}
     <div class="map-layout">
-      <div class="sea">
-        <svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <polyline points="${route}" fill="none" stroke="rgba(255,255,255,.45)" vector-effect="non-scaling-stroke" style="stroke-width:3px;stroke-dasharray:9 9"/>
-        </svg>
+      <div class="rounds">
         ${q.islands.map((isl, idx) => {
-          const [x, y] = pos[idx];
           const status = {
             loading: `<span class="spin">⏳</span> vragen maken...`,
-            ready: `${QUESTIONS_PER_ISLAND} vragen`,
+            ready: `${QUESTIONS_PER_ISLAND} vragen · klaar om te spelen`,
             done: "✔ gespeeld",
             error: "⚠ mislukt: klik om opnieuw",
           }[isl.status];
           return `
-          <button class="island ${isl.status}" style="left:${x}%;top:${y}%;--size:${size};--grass:${isl.grass}" data-action="open-island" data-id="${isl.id}" ${isl.status === "loading" ? "disabled" : ""} title="${esc(isl.error || isl.theme)}">
-            <div class="blob">${isl.emoji}</div>
-            ${isl.status === "done" ? `<span class="flag">🚩</span>` : ""}
-            <span class="label">${idx + 1}. ${esc(isl.theme)}</span>
+          <button class="round ${isl.status}" data-action="open-island" data-id="${isl.id}" ${isl.status === "loading" ? "disabled" : ""} title="${esc(isl.error || isl.theme)}">
+            <span class="num">Ronde ${idx + 1}</span>
+            <span class="icon">${isl.emoji}</span>
+            <span class="theme">${esc(isl.theme)}</span>
             <span class="status">${status}</span>
           </button>`;
         }).join("")}
@@ -576,9 +546,9 @@ function viewMap() {
         <h3>🏆 Tussenstand</h3>
         ${ranked.map((t, i) => `
           <div class="score-row"><span>${["🥇", "🥈", "🥉"][i] ?? "&nbsp;&nbsp;"} ${esc(t.name)}${t.joker ? ` <span class="joker-tag">🃏 gebruikt</span>` : ""}</span><span class="pts">${fmt(teamTotal(t))}</span></div>`).join("")}
-        <p class="hint" style="margin:14px 0 0">${q.teams.length === 1 ? "Je mag" : W(q.mode).every + " mag"} één keer een 🃏 joker inzetten: dat eiland telt dubbel.</p>
+        <p class="hint" style="margin:14px 0 0">${q.teams.length === 1 ? "Je mag" : W(q.mode).every + " mag"} één keer een 🃏 joker inzetten: die ronde telt dubbel.</p>
         ${allDone ? `<button class="btn primary" style="margin-top:16px;width:100%" data-action="final">🎉 Naar de uitslag</button>` : ""}
-        ${q.islands.some(i => i.status === "error") && !loading ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte eilanden opnieuw</button>` : ""}
+        ${q.islands.some(i => i.status === "error") && !loading ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte rondes opnieuw</button>` : ""}
         ${q.islands.find(i => i.status === "error") ? `<p class="hint" style="margin:10px 0 0">${esc(q.islands.find(i => i.status === "error").error)}</p>` : ""}
       </div>
     </div>
@@ -593,21 +563,21 @@ function viewIsland() {
   const progress = `<div class="progress">${isl.questions.map((_, i) => `<i class="${i <= qIdx ? "on" : ""}"></i>`).join("")}</div>`;
   const top = `
     <div class="topbar">
-      <button class="btn ghost small" data-action="to-map">← Kaart</button>
+      <button class="btn ghost small" data-action="to-map">← Overzicht</button>
       <div class="spacer"></div>
-      <span style="color:#bfe3f2">${isl.emoji} ${esc(isl.theme)}</span>
+      <span style="color:#cfe3d6">${isl.emoji} ${esc(isl.theme)}</span>
     </div>`;
 
   if (phase === "intro") {
     return `<div class="wrap">${top}<div class="stage">
       <div class="emoji">${isl.emoji}</div>
-      <div class="kicker">Eiland ${idx}</div>
+      <div class="kicker">Ronde ${idx}</div>
       <h1 style="font-size:clamp(2.4rem,7vw,5rem)">${esc(isl.theme)}</h1>
       <p class="sub">${total} vragen. Pak pen en papier en schrijf je antwoorden op.</p>
       <div class="navbar">
-        <button class="btn primary big" data-action="q-start">Aan land gaan ⛵</button>
+        <button class="btn primary big" data-action="q-start">Start de ronde ▶</button>
       </div>
-      ${isl.status === "done" ? `<p class="hint" style="color:#bfe3f2;margin-top:18px">Dit eiland is al gespeeld. De punten blijven staan, tenzij je ze opnieuw invult.</p>` : ""}
+      ${isl.status === "done" ? `<p class="hint" style="color:#cfe3d6;margin-top:18px">Deze ronde is al gespeeld. De punten blijven staan, tenzij je ze opnieuw invult.</p>` : ""}
     </div></div>`;
   }
 
@@ -667,7 +637,7 @@ function viewIsland() {
           <div class="team">
             <span class="name">${esc(t.name)}</span>
             <input type="number" id="score-${i}" min="0" max="${total}" step="0.5" data-score="${i}" value="${t.scores[isl.id] ?? ""}" placeholder="0" aria-label="Punten ${esc(t.name)}">
-            <label class="joker" title="${jokerElsewhere ? "Joker al gebruikt" : "Dit eiland telt dubbel"}">
+            <label class="joker" title="${jokerElsewhere ? "Joker al gebruikt" : "Deze ronde telt dubbel"}">
               <input type="checkbox" id="joker-${i}" data-joker="${i}" ${t.joker === isl.id ? "checked" : ""} ${jokerElsewhere ? "disabled" : ""}> 🃏 joker
             </label>
           </div>`;
@@ -694,12 +664,12 @@ function viewFinal() {
   <div class="confetti">${Array.from({ length: 40 }, () => `<span style="left:${Math.random() * 100}%;animation-duration:${3 + Math.random() * 4}s;animation-delay:${Math.random() * 2}s">${["🎉", "🍻", "⭐", "🏆", "🎊"][Math.floor(Math.random() * 5)]}</span>`).join("")}</div>
   <div class="wrap">
     <div class="topbar">
-      <button class="btn ghost small" data-action="to-map">← Kaart</button>
+      <button class="btn ghost small" data-action="to-map">← Overzicht</button>
       <div class="spacer"></div>
       <button class="btn ghost small" data-action="to-setup">${confirmNew ? "Zeker? Klik nog een keer" : "⚙️ Nieuwe quiz"}</button>
     </div>
     <div style="text-align:center">
-      <div class="kicker" style="text-transform:uppercase;letter-spacing:.15em;color:#bfe3f2;font-weight:600">${esc(q.title)}</div>
+      <div class="kicker" style="text-transform:uppercase;letter-spacing:.15em;color:#cfe3d6;font-weight:600">${esc(q.title)}</div>
       ${solo1
         ? `<h1 style="font-size:clamp(2.2rem,6vw,4rem)">🏆 Klaar, ${esc(ranked[0].name)}!</h1>
            <p class="sub" style="font-size:clamp(1.3rem,3vw,2rem);margin-bottom:24px">Je score: <b>${fmt(teamTotal(ranked[0]))}</b> van de ${maxScore(ranked[0])} punten</p>`
@@ -715,7 +685,7 @@ function viewFinal() {
     </div>
     <div class="card" style="overflow-x:auto">
       <table class="results">
-        <thead><tr><th>Eiland</th>${ranked.map(t => `<th>${esc(t.name)}</th>`).join("")}</tr></thead>
+        <thead><tr><th>Ronde</th>${ranked.map(t => `<th>${esc(t.name)}</th>`).join("")}</tr></thead>
         <tbody>
           ${q.islands.map(isl => `<tr><td>${isl.emoji} ${esc(isl.theme)}</td>${ranked.map(t => {
             const p = t.scores[isl.id];
