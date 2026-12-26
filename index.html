@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pubquiz Maker</title>
+<title>Maak jouw pubquiz</title>
 <meta name="claude:search" content="Een pubquiz-maker voor een vriendengroep: kies thema's en Claude schrijft per ronde tien Nederlandstalige vragen. De quizmaster toont vragen en antwoorden op één scherm, houdt punten bij per team of per speler (solo kan ook) met een joker, en sluit af met een podium. Ziet eruit als een kroegquiz: donkergroen als een krijtbord, met crèmekleurige kaarten.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -122,6 +122,9 @@
   .round.loading { opacity: .8; }
   .round.error { background: #ffe3dc; }
   .round.error .status { color: #a33a1d; }
+  .steps { display: flex; gap: 8px; margin: 0 0 18px; }
+  .steps i { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.2); }
+  .steps i.on { background: var(--sand); }
   .spin { display: inline-block; animation: rot 1s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
 
@@ -419,8 +422,8 @@ function startQuiz() {
   const st = S.setup;
   const teams = st.teams.map(t => t.trim()).filter(Boolean);
   const themes = [...st.selected, ...st.custom];
-  if (!teams.length) return showSetupError(W(st.mode).none);
-  if (!themes.length) return showSetupError("Kies minstens één thema.");
+  if (!teams.length) return showSetupError(W(st.mode).none, 1);
+  if (!themes.length) return showSetupError("Kies minstens één thema.", 2);
   setupError = "";
   let customIdx = 0;
   S.quiz = {
@@ -442,25 +445,71 @@ function startQuiz() {
   go("map");
   generateMany(S.quiz.islands);
 }
-function showSetupError(msg) { setupError = msg; render(); }
+function showSetupError(msg, step) {
+  setupError = msg;
+  if (step != null) S.nav = { ...S.nav, step };
+  render();
+}
+// Checks the current wizard step; returns an error message, or "" when it may move on.
+function stepProblem(step) {
+  const st = S.setup;
+  if (step === 1 && !st.teams.some(t => t.trim())) return W(st.mode).none;
+  if (step === 2 && !st.selected.length && !st.custom.length) return "Kies minstens één thema.";
+  return "";
+}
 
 /* ---------- Views ---------- */
 function viewLoading() {
   return `<div class="wrap"><div class="stage"><div class="emoji"><span class="spin">🍺</span></div><p class="sub">Quiz laden...</p></div></div>`;
 }
 
+// Setup is a short wizard: welcome (step 0), then players, rounds and details.
+const SETUP_STEPS = ["Wie spelen er mee?", "Kies je rondes", "Laatste details"];
+
 function viewSetup() {
   const st = S.setup;
-  const w = W(st.mode);
-  const total = st.selected.length + st.custom.length;
+  const step = S.nav.step ?? 0;
+  const resume = S.quiz ? `<div class="banner row"><div>Er is nog een quiz bezig: <b>${esc(S.quiz.title)}</b>.</div><div class="spacer"></div><button class="btn primary" data-action="resume">Verder spelen</button></div>` : "";
+
+  if (step === 0) {
+    return `
+    <div class="wrap">
+      ${resume}
+      <div class="stage" style="min-height:calc(100vh - 160px)">
+        <div class="emoji">🍻</div>
+        <h1 style="font-size:clamp(2.4rem,7vw,4.6rem)">Maak jouw pubquiz</h1>
+        <p class="sub" style="max-width:620px;font-size:1.15rem">Kies wie er meespelen en welke rondes je wilt. Claude schrijft per ronde ${QUESTIONS_PER_ISLAND} vragen, en daarna speel je de quiz ronde voor ronde.</p>
+        <div class="navbar"><button class="btn primary big" data-action="step-next">Begin ▶</button></div>
+      </div>
+    </div>`;
+  }
+
+  const body = [null, setupPlayers, setupRounds, setupDetails][step]();
+  const lastStep = step === SETUP_STEPS.length;
   return `
-  <div class="wrap">
-    <h1>🍻 Pubquiz Maker</h1>
-    <p class="sub">Kies je thema's, en Claude maakt per ronde ${QUESTIONS_PER_ISLAND} vragen. Daarna speel je de quiz ronde voor ronde.</p>
-    ${S.quiz ? `<div class="banner row"><div>Er is nog een quiz bezig: <b>${esc(S.quiz.title)}</b>.</div><div class="spacer"></div><button class="btn primary" data-action="resume">Verder spelen</button></div>` : ""}
-    <div class="grid two">
-      <div class="card">
-        <h3>👥 Quiz &amp; ${w.group.toLowerCase()}</h3>
+  <div class="wrap" style="max-width:820px">
+    <div class="topbar">
+      <button class="btn ghost small" data-action="step-prev">← ${step === 1 ? "Terug" : "Vorige"}</button>
+      <div class="spacer"></div>
+      <span style="color:#cfe3d6">Stap ${step} van ${SETUP_STEPS.length}</span>
+    </div>
+    <div class="steps">${SETUP_STEPS.map((_, i) => `<i class="${i < step ? "on" : ""}"></i>`).join("")}</div>
+    <h1>${SETUP_STEPS[step - 1]}</h1>
+    <div class="card">${body}</div>
+    ${setupError ? `<div class="error-box">${esc(setupError)}</div>` : ""}
+    <div class="row" style="margin-top:22px">
+      <div class="spacer"></div>
+      ${lastStep
+        ? `<button class="btn primary big" data-action="start">✨ Maak de quiz</button>`
+        : `<button class="btn primary big" data-action="step-next">Volgende →</button>`}
+    </div>
+  </div>`;
+}
+
+function setupPlayers() {
+  const st = S.setup;
+  const w = W(st.mode);
+  return `
         <label class="field"><span>Naam van de quiz</span><input type="text" id="f-title" data-bind="title" value="${esc(st.title)}"></label>
         <span style="font-weight:500">Hoe spelen jullie?</span>
         <div class="chips" style="margin-top:6px">
@@ -476,8 +525,13 @@ function viewSetup() {
             </div>`).join("")}
         </div>
         <button class="btn small" data-action="add-team">${w.add}</button>
-        ${st.mode === "solo" && st.teams.length === 1 ? `<p class="hint" style="margin:8px 0 0">Alleen spelen kan ook: dan zie je aan het eind je eigen score.</p>` : ""}
-        <hr style="border:0;border-top:1px dashed #e3dccb;margin:18px 0">
+        ${st.mode === "solo" && st.teams.length === 1 ? `<p class="hint" style="margin:8px 0 0">Alleen spelen kan ook: dan zie je aan het eind je eigen score.</p>` : ""}`;
+}
+
+function setupDetails() {
+  const st = S.setup;
+  const total = st.selected.length + st.custom.length;
+  return `
         <label class="field"><span>Moeilijkheid</span>
           <select id="f-difficulty" data-bind="difficulty">
             ${Object.keys(DIFFICULTY).map(d => `<option value="${d}" ${st.difficulty === d ? "selected" : ""}>${d[0].toUpperCase() + d.slice(1)}</option>`).join("")}
@@ -486,9 +540,14 @@ function viewSetup() {
         <label class="field"><span>Iets over jullie of de plek <span class="hint">(optioneel)</span></span>
           <textarea id="f-context" data-bind="context" placeholder="Bijv.: vriendengroep van rond de 30, weekendje Ardennen, we houden van voetbal en slechte films.">${esc(st.context)}</textarea>
         </label>
-      </div>
-      <div class="card">
-        <h3>🎯 Rondes <span class="hint">(${total} gekozen = ${total * QUESTIONS_PER_ISLAND} vragen)</span></h3>
+        <p class="hint" style="margin:6px 0 0">Je quiz: ${total} ronde${total === 1 ? "" : "s"} = ${total * QUESTIONS_PER_ISLAND} vragen. Ze worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig. Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>`;
+}
+
+function setupRounds() {
+  const st = S.setup;
+  const total = st.selected.length + st.custom.length;
+  return `
+        <p class="hint" style="margin:0 0 12px">Elk thema wordt een ronde van ${QUESTIONS_PER_ISLAND} vragen. Gekozen: <b>${total}</b>.</p>
         <div class="chips">
           ${PRESETS.map(p => `<button class="chip ${st.selected.includes(p.theme) ? "on" : ""}" data-action="toggle-theme" data-theme="${esc(p.theme)}">${p.emoji} ${esc(p.theme)}</button>`).join("")}
         </div>
@@ -499,15 +558,7 @@ function viewSetup() {
         <div class="row">
           <input type="text" id="custom-theme" placeholder="Eigen thema..." aria-label="Eigen thema" style="flex:1">
           <button class="btn" data-action="add-custom">Toevoegen</button>
-        </div>
-        <p class="hint" style="margin:18px 0 0">De vragen worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig. Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>
-      </div>
-    </div>
-    ${setupError ? `<div class="error-box">${esc(setupError)}</div>` : ""}
-    <div class="row" style="margin-top:22px">
-      <button class="btn primary big" data-action="start">✨ Maak de quiz</button>
-    </div>
-  </div>`;
+        </div>`;
 }
 
 // Internal names (islands, map) stay as they were so saved quizzes keep loading; on screen they are rounds.
@@ -729,6 +780,8 @@ document.addEventListener("click", e => {
 
 function act(action, el) {
   if (!action || !booted) return;
+  // Any change on a setup step clears the last warning; only moving on re-checks.
+  if (S.screen === "setup" && action !== "step-next" && action !== "start") setupError = "";
   const st = S.setup;
   const isl = S.screen === "island" ? currentIsland() : null;
   const last = isl ? isl.questions.length - 1 : 0;
@@ -756,6 +809,15 @@ function act(action, el) {
     }
     case "remove-custom": st.custom.splice(+el.dataset.i, 1); save(); render(); break;
     case "start": startQuiz(); break;
+    case "step-next": {
+      const step = S.nav.step ?? 0;
+      const problem = stepProblem(step);
+      if (problem) { showSetupError(problem); break; }
+      setupError = "";
+      go("setup", { step: Math.min(step + 1, SETUP_STEPS.length) });
+      break;
+    }
+    case "step-prev": setupError = ""; go("setup", { step: Math.max((S.nav.step ?? 0) - 1, 0) }); break;
     case "resume": go("map"); break;
     case "to-setup":
       if (S.quiz && !confirmNew) {

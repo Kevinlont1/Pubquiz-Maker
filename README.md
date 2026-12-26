@@ -1,4 +1,4 @@
-# 🍻 Pubquiz Maker
+# 🍻 Maak jouw pubquiz
 
 Een pubquiz voor een weekendje weg met vrienden, of gewoon voor jezelf. Je kiest een paar thema's, en Claude maakt voor elk thema een ronde van 10 vragen. Daarna speel je de quiz ronde voor ronde.
 
@@ -8,7 +8,7 @@ De quiz draait als artifact op claude.ai: https://claude.ai/artifact/BRcLF1BHHtr
 
 Je hebt geen API-key nodig: de vragen worden gemaakt met je eigen Claude-account en gaan van je abonnementslimieten af. Elke ronde is één vraag aan Claude, op het standaardmodel.
 
-1. Kies of je in teams speelt of solo (ieder voor zich, of helemaal alleen). Vul daarna de teams of spelers, de thema's en de moeilijkheid in. Je kunt ook eigen thema's toevoegen, bijvoorbeeld "Harry Potter".
+1. Klik op **Begin** en loop de drie stappen door. Kies of je in teams speelt of solo (ieder voor zich, of helemaal alleen). Vul daarna de teams of spelers, de thema's en de moeilijkheid in. Je kunt ook eigen thema's toevoegen, bijvoorbeeld "Harry Potter".
 2. Klik op **Maak de quiz**. De eerste keer vraagt claude.ai of de pagina Claude mag gebruiken; kies **Toestaan**.
 3. De rondes worden twee tegelijk gemaakt. Laat de pagina open tot ze klaar zijn.
 
