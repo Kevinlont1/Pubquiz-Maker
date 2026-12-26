@@ -14,6 +14,8 @@ Het is één bestand (`index.html`) dat op twee plekken werkt.
 | Opslaan | In deze browser | In je Claude-account, ook op andere apparaten |
 | Internet | Alleen nodig om de vragen te maken; spelen kan offline | Nodig om de pagina te openen |
 
+**Online voor vrienden:** zet de pagina op GitHub Pages en de key in de Cloudflare Worker in [worker/](worker/README.md). Iedereen vult dan alleen een quizwachtwoord in, en de vragen worden gemaakt op jouw tegoed zonder dat iemand je key ziet. Zet het adres van de Worker in `index.html` bij `PROXY_URL`.
+
 Een API-key maak je aan op https://console.anthropic.com. Vul hem in bij stap 3 van de quiz. De key blijft in je browser en gaat alleen naar Anthropic. Zet hem nooit in een bestand of in git.
 
 ## Starten

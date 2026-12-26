@@ -214,6 +214,16 @@ const SDK_URL = "https://esm.sh/@anthropic-ai/sdk@1.25.0";
 function getKey() { try { return localStorage.getItem(APIKEY_KEY) || ""; } catch { return ""; } }
 function setKey(v) { try { v ? localStorage.setItem(APIKEY_KEY, v) : localStorage.removeItem(APIKEY_KEY); } catch {} }
 
+// Online (GitHub Pages) the page asks the Cloudflare Worker in worker/, which holds the API key.
+// Leave empty to fall back to an API key typed into the page.
+const PROXY_URL = "";
+const PASSWORD_KEY = "pubquiz.password";
+const USE_PROXY = !IN_CLAUDE && !!PROXY_URL;
+function getPassword() { try { return localStorage.getItem(PASSWORD_KEY) || ""; } catch { return ""; } }
+function setPassword(v) { try { v ? localStorage.setItem(PASSWORD_KEY, v) : localStorage.removeItem(PASSWORD_KEY); } catch {} }
+// What this page needs before it can make rounds: nothing on claude.ai, else a password or an API key.
+function hasCredential() { return IN_CLAUDE || (USE_PROXY ? !!getPassword() : !!getKey()); }
+
 const PRESETS = [
   { theme: "Muziek", emoji: "🎵" },
   { theme: "Film & TV", emoji: "🎬" },
@@ -414,9 +424,34 @@ async function askApi(prompt) {
   try { return JSON.parse(text); } catch { throw { code: "invalid_json" }; }
 }
 
-const STOP_CODES = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "rate_limited", "session_expired", "bad_key", "no_credit", "offline", "no_key"];
+// Asks the Worker for one round. It builds the prompt itself from these settings.
+async function askProxy(island) {
+  let res;
+  try {
+    res = await fetch(PROXY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        password: getPassword(),
+        theme: island.theme,
+        difficulty: S.quiz.difficulty,
+        context: S.quiz.context,
+        others: S.quiz.islands.filter(i => i.id !== island.id).map(i => i.theme),
+      }),
+    });
+  } catch { throw { code: "offline" }; }
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok || !data) throw { code: data?.error?.code || "upstream", message: data?.error?.message };
+  return data;
+}
+
+const STOP_CODES = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "rate_limited", "session_expired", "bad_key", "no_credit", "offline", "no_key", "wrong_password", "no_password", "server_key", "not_configured"];
 function errorText(e) {
   switch (e?.code) {
+    case "wrong_password": return "Het quizwachtwoord klopt niet. Vul het opnieuw in.";
+    case "no_password": return "Er is geen quizwachtwoord ingevuld. Vul het hiernaast in.";
+    case "server_key": case "not_configured": return "De quizserver is niet goed ingesteld (API-key of wachtwoord). Vraag het aan de beheerder.";
     case "bad_key": return "De API-key klopt niet of heeft geen toegang. Vul hem opnieuw in.";
     case "no_key": return "Er is geen API-key ingevuld. Vul hem hiernaast in.";
     case "no_credit": return "Je API-tegoed is op. Waardeer het op in de Anthropic Console en probeer opnieuw.";
@@ -454,7 +489,7 @@ function cleanQuestions(raw) {
 
 async function generateIsland(ask, island) {
   try {
-    const data = await ask(buildPrompt(island, S.quiz));
+    const data = await ask(island);
     island.questions = cleanQuestions(data);
     island.status = "ready";
     island.error = "";
@@ -472,13 +507,15 @@ async function generateIsland(ask, island) {
 async function generateMany(islands) {
   islands.forEach(i => { i.status = "loading"; i.error = ""; });
   save(); render();
-  // One call per round: on claude.ai the default tier, elsewhere Sonnet through the API.
+  // One call per round: on claude.ai the default tier; online through the Worker; else Sonnet with the typed key.
   let ask = null, missing = "sampling_disabled";
   if (IN_CLAUDE) {
     const sample = await window.claude.use("sample");
-    if (sample) ask = prompt => sample.json(prompt, { modelTier: "default", cache: false });
+    if (sample) ask = island => sample.json(buildPrompt(island, S.quiz), { modelTier: "default", cache: false });
+  } else if (USE_PROXY) {
+    if (getPassword()) ask = askProxy; else missing = "no_password";
   } else if (getKey()) {
-    ask = askApi;
+    ask = island => askApi(buildPrompt(island, S.quiz));
   } else {
     missing = "no_key";
   }
@@ -509,7 +546,7 @@ function startQuiz() {
   const themes = [...st.selected, ...st.custom];
   if (!teams.length) return showSetupError(W(st.mode).none, 1);
   if (!themes.length) return showSetupError("Kies minstens één thema.", 2);
-  if (!IN_CLAUDE && !getKey()) return showSetupError("Vul je Anthropic API-key in om de vragen te laten maken.", 3);
+  if (!hasCredential()) return showSetupError(USE_PROXY ? "Vul het quizwachtwoord in om de vragen te laten maken." : "Vul je Anthropic API-key in om de vragen te laten maken.", 3);
   setupError = "";
   let customIdx = 0;
   S.quiz = {
@@ -626,10 +663,23 @@ function setupDetails() {
         <label class="field"><span>Iets over jullie of de plek <span class="hint">(optioneel)</span></span>
           <textarea id="f-context" data-bind="context" placeholder="Bijv.: vriendengroep van rond de 30, weekendje Ardennen, we houden van voetbal en slechte films.">${esc(st.context)}</textarea>
         </label>
-        ${IN_CLAUDE ? "" : keyField()}
+        ${IN_CLAUDE ? "" : credentialField()}
         <p class="hint" style="margin:6px 0 0">Je quiz: ${total} ronde${total === 1 ? "" : "s"} = ${total * QUESTIONS_PER_ISLAND} vragen. ${IN_CLAUDE
           ? "Ze worden gemaakt met jouw eigen Claude-account; je hebt geen API-key nodig."
-          : `Ze worden gemaakt met Claude Sonnet 5.6 via je API-key, voor ongeveer 3 cent per ronde (geschat, dus zo'n ${Math.max(1, Math.round(total * 3))} cent voor deze quiz).`} Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>`;
+          : USE_PROXY
+            ? "Ze worden gemaakt met Claude Sonnet 5.6."
+            : `Ze worden gemaakt met Claude Sonnet 5.6 via je API-key, voor ongeveer 3 cent per ronde (geschat, dus zo'n ${Math.max(1, Math.round(total * 3))} cent voor deze quiz).`} Elke ronde is één vraag aan Claude, en de quiz wordt bewaard, dus je hoeft hem maar één keer te laten maken.</p>`;
+}
+
+function credentialField() { return USE_PROXY ? passwordField() : keyField(); }
+
+function passwordField() {
+  const has = !!getPassword();
+  return `
+        <label class="field"><span>Quizwachtwoord ${has ? `<span class="hint">✓ opgeslagen in deze browser</span>` : ""}</span>
+          <input type="password" id="quizpass" autocomplete="off" placeholder="${has ? "•••••••• (laat leeg om het opgeslagen wachtwoord te houden)" : "Vraag het aan de quizmaker"}">
+        </label>
+        ${has ? `<button class="btn small" data-action="forget-password" style="margin:-4px 0 12px">Wachtwoord vergeten</button>` : ""}`;
 }
 
 function keyField() {
@@ -700,7 +750,7 @@ function viewMap() {
         ${allDone ? `<button class="btn primary" style="margin-top:16px;width:100%" data-action="final">🎉 Naar de uitslag</button>` : ""}
         ${q.islands.some(i => i.status === "error") && !loading ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte rondes opnieuw</button>` : ""}
         ${q.islands.find(i => i.status === "error") ? `<p class="hint" style="margin:10px 0 0">${esc(q.islands.find(i => i.status === "error").error)}</p>` : ""}
-        ${!IN_CLAUDE && q.islands.some(i => i.status === "error") && !loading ? `<div style="margin-top:14px">${keyField()}</div>` : ""}
+        ${!IN_CLAUDE && q.islands.some(i => i.status === "error") && !loading ? `<div style="margin-top:14px">${credentialField()}</div>` : ""}
       </div>
     </div>
   </div>`;
@@ -863,6 +913,7 @@ document.addEventListener("input", e => {
   if (t.dataset.team != null) { S.setup.teams[+t.dataset.team] = t.value; save(); }
   // The key is kept apart from the quiz state, so it is never part of a saved quiz.
   if (t.id === "apikey" && t.value.trim()) setKey(t.value.trim());
+  if (t.id === "quizpass" && t.value) setPassword(t.value);
 });
 document.addEventListener("keydown", e => {
   if (e.target.id === "custom-theme" && e.key === "Enter") { e.preventDefault(); act("add-custom"); return; }
@@ -911,6 +962,7 @@ function act(action, el) {
     }
     case "remove-custom": st.custom.splice(+el.dataset.i, 1); save(); render(); break;
     case "forget-key": setKey(""); render(); break;
+    case "forget-password": setPassword(""); render(); break;
     case "start": startQuiz(); break;
     case "step-next": {
       const step = S.nav.step ?? 0;

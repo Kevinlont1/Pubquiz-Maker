@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+# Local Worker secrets: never commit
+.dev.vars
+.env
