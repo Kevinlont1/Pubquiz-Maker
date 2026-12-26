@@ -3,9 +3,9 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-# Sites that may use this Worker. Replace with your GitHub Pages address once it exists,
-# for example "https://jouwnaam.github.io". "null" allows the page opened as a local file.
-ALLOWED_ORIGINS = "*"
+# Sites that may use this Worker from a browser: the GitHub Pages site, and "null" for the
+# page opened as a local file. The quiz password is what really protects it.
+ALLOWED_ORIGINS = "https://kevinlont1.github.io,null"
 
 # Secrets are not set here. Run, in this folder:
 #   npx wrangler secret put ANTHROPIC_API_KEY
