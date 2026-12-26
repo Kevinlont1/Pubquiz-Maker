@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pubquiz Eilanden</title>
-<meta name="claude:search" content="Een pubquiz-maker voor een vriendengroep: kies thema-eilanden en Claude schrijft per eiland tien Nederlandstalige vragen. De quizmaster toont vragen en antwoorden op één scherm, houdt punten per team bij met een joker, en sluit af met een podium. Ziet eruit als een zeekaart met eilanden langs een vaarroute.">
+<meta name="claude:search" content="Een pubquiz-maker voor een vriendengroep: kies thema-eilanden en Claude schrijft per eiland tien Nederlandstalige vragen. De quizmaster toont vragen en antwoorden op één scherm, houdt punten bij per team of per speler (solo kan ook) met een joker, en sluit af met een podium. Ziet eruit als een zeekaart met eilanden langs een vaarroute.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -190,6 +190,7 @@
 
   /* Final */
   .podium { display: flex; align-items: flex-end; justify-content: center; gap: 14px; margin: 20px 0 30px; }
+  .podium[hidden] { display: none; }
   .podium .step { width: min(200px, 28vw); text-align: center; }
   .podium .block { border-radius: 16px 16px 0 0; display: grid; place-items: center; font-size: 2.4rem; font-weight: 700; color: var(--ink); }
   .podium .p1 .block { height: 190px; background: #ffd65a; }
@@ -242,10 +243,18 @@ const DIFFICULTY = {
   pittig: "pittig: voor fanatieke quizzers, maar wel eerlijk en op te lossen",
 };
 
+// Wording for playing in teams or each on their own; scoring is the same.
+const WORDS = {
+  teams: { group: "Teams", add: "+ Team toevoegen", name: "Teamnaam", none: "Voeg minstens één team toe.", def: n => `Team ${n}`, every: "Elk team", other: "een ander team" },
+  solo: { group: "Spelers", add: "+ Speler toevoegen", name: "Naam", none: "Voeg minstens één speler toe.", def: n => `Speler ${n}`, every: "Iedereen", other: "iemand anders" },
+};
+function W(mode) { return WORDS[mode === "solo" ? "solo" : "teams"]; }
+
 /* ---------- State ---------- */
 function freshSetup() {
   return {
     title: "Pubquiz",
+    mode: "teams",
     teams: ["Team 1", "Team 2"],
     selected: ["Muziek", "Film & TV", "Sport", "Aardrijkskunde", "Eten & Drinken"],
     custom: [],
@@ -427,12 +436,13 @@ function startQuiz() {
   const st = S.setup;
   const teams = st.teams.map(t => t.trim()).filter(Boolean);
   const themes = [...st.selected, ...st.custom];
-  if (!teams.length) return showSetupError("Voeg minstens één team toe.");
+  if (!teams.length) return showSetupError(W(st.mode).none);
   if (!themes.length) return showSetupError("Kies minstens één eiland.");
   setupError = "";
   let customIdx = 0;
   S.quiz = {
     title: st.title.trim() || "Pubquiz",
+    mode: st.mode === "solo" ? "solo" : "teams",
     difficulty: st.difficulty,
     context: st.context.trim(),
     teams: teams.map(name => ({ name, scores: {}, joker: null })),
@@ -458,6 +468,7 @@ function viewLoading() {
 
 function viewSetup() {
   const st = S.setup;
+  const w = W(st.mode);
   const total = st.selected.length + st.custom.length;
   return `
   <div class="wrap">
@@ -466,17 +477,23 @@ function viewSetup() {
     ${S.quiz ? `<div class="banner row"><div>Er is nog een quiz bezig: <b>${esc(S.quiz.title)}</b>.</div><div class="spacer"></div><button class="btn primary" data-action="resume">Verder spelen</button></div>` : ""}
     <div class="grid two">
       <div class="card">
-        <h3>👥 Quiz &amp; teams</h3>
+        <h3>👥 Quiz &amp; ${w.group.toLowerCase()}</h3>
         <label class="field"><span>Naam van de quiz</span><input type="text" id="f-title" data-bind="title" value="${esc(st.title)}"></label>
-        <span style="font-weight:500">Teams</span>
+        <span style="font-weight:500">Hoe spelen jullie?</span>
+        <div class="chips" style="margin-top:6px">
+          <button class="chip ${st.mode !== "solo" ? "on" : ""}" data-action="set-mode" data-mode="teams">👥 In teams</button>
+          <button class="chip ${st.mode === "solo" ? "on" : ""}" data-action="set-mode" data-mode="solo">🙋 Solo, ieder voor zich</button>
+        </div>
+        <span style="font-weight:500">${w.group}</span>
         <div style="margin-top:6px">
           ${st.teams.map((t, i) => `
             <div class="team-row">
-              <input type="text" id="f-team-${i}" data-team="${i}" value="${esc(t)}" placeholder="Teamnaam" aria-label="Teamnaam ${i + 1}">
-              <button class="icon-btn" data-action="remove-team" data-i="${i}" title="Verwijder" aria-label="Verwijder team">✕</button>
+              <input type="text" id="f-team-${i}" data-team="${i}" value="${esc(t)}" placeholder="${w.name}" aria-label="${w.name} ${i + 1}">
+              <button class="icon-btn" data-action="remove-team" data-i="${i}" title="Verwijder" aria-label="Verwijder">✕</button>
             </div>`).join("")}
         </div>
-        <button class="btn small" data-action="add-team">+ Team toevoegen</button>
+        <button class="btn small" data-action="add-team">${w.add}</button>
+        ${st.mode === "solo" && st.teams.length === 1 ? `<p class="hint" style="margin:8px 0 0">Alleen spelen kan ook: dan zie je aan het eind je eigen score.</p>` : ""}
         <hr style="border:0;border-top:1px dashed #e3dccb;margin:18px 0">
         <label class="field"><span>Moeilijkheid</span>
           <select id="f-difficulty" data-bind="difficulty">
@@ -559,7 +576,7 @@ function viewMap() {
         <h3>🏆 Tussenstand</h3>
         ${ranked.map((t, i) => `
           <div class="score-row"><span>${["🥇", "🥈", "🥉"][i] ?? "&nbsp;&nbsp;"} ${esc(t.name)}${t.joker ? ` <span class="joker-tag">🃏 gebruikt</span>` : ""}</span><span class="pts">${fmt(teamTotal(t))}</span></div>`).join("")}
-        <p class="hint" style="margin:14px 0 0">Elk team mag één keer een 🃏 joker inzetten: dat eiland telt dubbel.</p>
+        <p class="hint" style="margin:14px 0 0">${q.teams.length === 1 ? "Je mag" : W(q.mode).every + " mag"} één keer een 🃏 joker inzetten: dat eiland telt dubbel.</p>
         ${allDone ? `<button class="btn primary" style="margin-top:16px;width:100%" data-action="final">🎉 Naar de uitslag</button>` : ""}
         ${q.islands.some(i => i.status === "error") && !loading ? `<button class="btn" style="margin-top:12px;width:100%" data-action="retry-all">🔁 Mislukte eilanden opnieuw</button>` : ""}
         ${q.islands.find(i => i.status === "error") ? `<p class="hint" style="margin:10px 0 0">${esc(q.islands.find(i => i.status === "error").error)}</p>` : ""}
@@ -613,7 +630,7 @@ function viewIsland() {
     return `<div class="wrap">${top}<div class="stage">
       <div class="emoji">📝</div>
       <h1>Pennen neer!</h1>
-      <p class="sub">Wissel de antwoordbriefjes om met een ander team, of lever ze in bij de quizmaster.</p>
+      <p class="sub">${S.quiz.teams.length > 1 ? `Wissel de antwoordbriefjes om met ${W(S.quiz.mode).other}, of lever ze in bij de quizmaster.` : "Tijd om je antwoorden na te kijken."}</p>
       <div class="navbar">
         <button class="btn ghost" data-action="back-to-questions">← Terug naar de vragen</button>
         <button class="btn primary big" data-action="a-start">Antwoorden onthullen 🔍</button>
@@ -670,6 +687,9 @@ function viewFinal() {
   const ranked = [...q.teams].sort((a, b) => teamTotal(b) - teamTotal(a));
   const podiumOrder = [ranked[1], ranked[0], ranked[2]];
   const cls = ["p2", "p1", "p3"], place = [2, 1, 3];
+  const solo1 = ranked.length === 1;
+  // The joker doubles one island, so it raises the maximum too.
+  const maxScore = t => q.islands.reduce((s, i) => s + i.questions.length * (t.joker === i.id ? 2 : 1), 0);
   return `
   <div class="confetti">${Array.from({ length: 40 }, () => `<span style="left:${Math.random() * 100}%;animation-duration:${3 + Math.random() * 4}s;animation-delay:${Math.random() * 2}s">${["🎉", "🍻", "⭐", "🏆", "🎊"][Math.floor(Math.random() * 5)]}</span>`).join("")}</div>
   <div class="wrap">
@@ -680,9 +700,12 @@ function viewFinal() {
     </div>
     <div style="text-align:center">
       <div class="kicker" style="text-transform:uppercase;letter-spacing:.15em;color:#bfe3f2;font-weight:600">${esc(q.title)}</div>
-      <h1 style="font-size:clamp(2.2rem,6vw,4rem)">🏆 ${esc(ranked[0].name)} wint!</h1>
+      ${solo1
+        ? `<h1 style="font-size:clamp(2.2rem,6vw,4rem)">🏆 Klaar, ${esc(ranked[0].name)}!</h1>
+           <p class="sub" style="font-size:clamp(1.3rem,3vw,2rem);margin-bottom:24px">Je score: <b>${fmt(teamTotal(ranked[0]))}</b> van de ${maxScore(ranked[0])} punten</p>`
+        : `<h1 style="font-size:clamp(2.2rem,6vw,4rem)">🏆 ${esc(ranked[0].name)} wint!</h1>`}
     </div>
-    <div class="podium">
+    <div class="podium" ${solo1 ? "hidden" : ""}>
       ${podiumOrder.map((t, i) => t ? `
         <div class="step ${cls[i]}">
           <div class="who">${esc(t.name)}</div>
@@ -741,7 +764,13 @@ function act(action, el) {
   const last = isl ? isl.questions.length - 1 : 0;
   const qIdx = S.nav.qIdx ?? 0;
   switch (action) {
-    case "add-team": st.teams.push(`Team ${st.teams.length + 1}`); save(); render(); break;
+    case "add-team": st.teams.push(W(st.mode).def(st.teams.length + 1)); save(); render(); break;
+    case "set-mode": {
+      st.mode = el.dataset.mode === "solo" ? "solo" : "teams";
+      // Rename only the default names ("Team 2" ↔ "Speler 2"); names people typed stay.
+      st.teams = st.teams.map(t => { const m = /^(Team|Speler) (\d+)$/.exec(t.trim()); return m ? W(st.mode).def(m[2]) : t; });
+      save(); render(); break;
+    }
     case "remove-team": st.teams.splice(+el.dataset.i, 1); save(); render(); break;
     case "toggle-theme": {
       const th = el.dataset.theme;
